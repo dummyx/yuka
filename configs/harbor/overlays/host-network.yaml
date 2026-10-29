@@ -1,0 +1,7 @@
+# Harbor docker-compose overlay: run the task container on the host network.
+# Used on prg, where ufw drops container -> host traffic (no root to add rules), so sandboxes
+# reach Yuka's model server at 127.0.0.1:30002 exactly like Apptainer sandboxes do on TSUBAME.
+# Trade-off: no network isolation between concurrent trials' ports; fine for staging runs.
+services:
+  main:
+    network_mode: host

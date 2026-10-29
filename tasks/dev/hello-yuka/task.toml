@@ -1,0 +1,29 @@
+schema_version = "1.4"
+artifacts = [
+  { source = "/app", destination = "workspace", exclude = [".venv", "__pycache__", "*.pyc", ".pytest_cache", "node_modules"] },
+]
+
+
+[task]
+name = "yuka/hello-yuka"
+description = "Smoke task: write a FizzBuzz script. Exercises the yuka-base image, workspace artifacts and the multi-dimensional reward format."
+keywords = ["smoke", "yuka"]
+
+[metadata]
+difficulty = "trivial"
+category = "programming"
+yuka_kind = "dev"
+
+[agent]
+timeout_sec = 600.0
+
+[verifier]
+timeout_sec = 120.0
+environment_mode = "shared"
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 1
+memory_mb = 2048
+workdir = "/app"
+

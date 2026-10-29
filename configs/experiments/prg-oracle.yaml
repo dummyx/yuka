@@ -1,0 +1,17 @@
+# Pipeline smoke test on prg with Docker: no model, the oracle applies reference solutions.
+# Produces the "human" predecessor snapshots used as the hand-off control.
+name: prg-oracle
+description: Oracle run over dev + chain tasks (Docker). Baseline snapshots for hand-off.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 2
+environment:
+  type: docker
+  force_build: false
+  delete: true
+datasets:
+  - path: tasks/dev
+  - path: tasks/chains
+agents:
+  - name: oracle
+strategies: [vanilla]

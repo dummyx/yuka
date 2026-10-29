@@ -1,0 +1,208 @@
+[
+  {
+    "task": "ratelimit__from-bucket__human__a6bf000a",
+    "path": "tasks/derived/smoke/ratelimit__from-bucket__human__a6bf000a",
+    "chain": "ratelimit",
+    "boundary": 1,
+    "predecessor_steps": [
+      "bucket"
+    ],
+    "successor_steps": [
+      "keyed",
+      "hardening"
+    ],
+    "predecessor": {
+      "job_name": "prg-oracle__oracle__none__vanilla",
+      "trial_name": "ratelimit__TyqwqCP",
+      "agent": "oracle",
+      "model": null,
+      "strategy": "vanilla",
+      "label": "human",
+      "steps": [
+        "bucket"
+      ],
+      "rewards": {
+        "bucket": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 19,
+          "tests_passed": 19
+        },
+        "keyed": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 32,
+          "tests_passed": 32
+        },
+        "hardening": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 40,
+          "tests_passed": 40
+        }
+      }
+    },
+    "snapshot_source": "jobs/prg-oracle__oracle__none__vanilla/ratelimit__TyqwqCP/steps/bucket/artifacts/workspace"
+  },
+  {
+    "task": "ratelimit__from-keyed__human__a6bf000a",
+    "path": "tasks/derived/smoke/ratelimit__from-keyed__human__a6bf000a",
+    "chain": "ratelimit",
+    "boundary": 2,
+    "predecessor_steps": [
+      "bucket",
+      "keyed"
+    ],
+    "successor_steps": [
+      "hardening"
+    ],
+    "predecessor": {
+      "job_name": "prg-oracle__oracle__none__vanilla",
+      "trial_name": "ratelimit__TyqwqCP",
+      "agent": "oracle",
+      "model": null,
+      "strategy": "vanilla",
+      "label": "human",
+      "steps": [
+        "bucket",
+        "keyed"
+      ],
+      "rewards": {
+        "bucket": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 19,
+          "tests_passed": 19
+        },
+        "keyed": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 32,
+          "tests_passed": 32
+        },
+        "hardening": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 40,
+          "tests_passed": 40
+        }
+      }
+    },
+    "snapshot_source": "jobs/prg-oracle__oracle__none__vanilla/ratelimit__TyqwqCP/steps/keyed/artifacts/workspace"
+  },
+  {
+    "task": "txnledger__from-core__human__b220bd79",
+    "path": "tasks/derived/smoke/txnledger__from-core__human__b220bd79",
+    "chain": "txnledger",
+    "boundary": 1,
+    "predecessor_steps": [
+      "core"
+    ],
+    "successor_steps": [
+      "currency",
+      "persistence"
+    ],
+    "predecessor": {
+      "job_name": "prg-oracle__oracle__none__vanilla",
+      "trial_name": "txnledger__U6gcKwJ",
+      "agent": "oracle",
+      "model": null,
+      "strategy": "vanilla",
+      "label": "human",
+      "steps": [
+        "core"
+      ],
+      "rewards": {
+        "core": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 24,
+          "tests_passed": 24
+        },
+        "currency": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 39,
+          "tests_passed": 39
+        },
+        "persistence": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 51,
+          "tests_passed": 51
+        }
+      }
+    },
+    "snapshot_source": "jobs/prg-oracle__oracle__none__vanilla/txnledger__U6gcKwJ/steps/core/artifacts/workspace"
+  },
+  {
+    "task": "txnledger__from-currency__human__b220bd79",
+    "path": "tasks/derived/smoke/txnledger__from-currency__human__b220bd79",
+    "chain": "txnledger",
+    "boundary": 2,
+    "predecessor_steps": [
+      "core",
+      "currency"
+    ],
+    "successor_steps": [
+      "persistence"
+    ],
+    "predecessor": {
+      "job_name": "prg-oracle__oracle__none__vanilla",
+      "trial_name": "txnledger__U6gcKwJ",
+      "agent": "oracle",
+      "model": null,
+      "strategy": "vanilla",
+      "label": "human",
+      "steps": [
+        "core",
+        "currency"
+      ],
+      "rewards": {
+        "core": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 24,
+          "tests_passed": 24
+        },
+        "currency": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 39,
+          "tests_passed": 39
+        },
+        "persistence": {
+          "reward": 1,
+          "step_pass": 1,
+          "step_pass_frac": 1.0,
+          "regression_pass_frac": 1.0,
+          "tests_total": 51,
+          "tests_passed": 51
+        }
+      }
+    },
+    "snapshot_source": "jobs/prg-oracle__oracle__none__vanilla/txnledger__U6gcKwJ/steps/currency/artifacts/workspace"
+  }
+]

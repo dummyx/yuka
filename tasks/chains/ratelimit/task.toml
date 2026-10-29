@@ -1,0 +1,45 @@
+schema_version = "1.4"
+artifacts = [
+  { source = "/app", destination = "workspace", exclude = [".venv", "__pycache__", "*.pyc", ".pytest_cache", ".ruff_cache", "node_modules"] },
+]
+
+
+# Yuka maintenance chain (see tasks/chains/txnledger/task.toml for the format notes).
+
+multi_step_reward_strategy = "mean"
+
+[task]
+name = "yuka/ratelimit"
+description = "Maintenance chain on a rate-limiting library: token bucket -> sliding window + per-key registry -> hardening (protocol conformance, LRU bound, decorator, memory bug)."
+keywords = ["yuka", "chain", "python", "maintainability"]
+
+[metadata]
+difficulty = "medium"
+category = "software-engineering"
+yuka_kind = "chain"
+yuka_language = "python"
+yuka_package = "ratelimit"
+yuka_steps = ["bucket", "keyed", "hardening"]
+
+[agent]
+timeout_sec = 1800.0
+
+[verifier]
+timeout_sec = 300.0
+environment_mode = "shared"
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+workdir = "/app"
+
+
+[[steps]]
+name = "bucket"
+
+[[steps]]
+name = "keyed"
+
+[[steps]]
+name = "hardening"

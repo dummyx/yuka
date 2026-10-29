@@ -1,0 +1,3 @@
+description: Multi-step chains only - keep the agent's native session between steps (memory of its own earlier work).
+resume_trajectory: true
+tags: [session]

@@ -1,0 +1,35 @@
+# Real-model run on prg against Yuka's own SGLang server:
+#   uv run yuka serve start -p prg-rtx5090-sglang && eval "$(uv run yuka serve env -p prg-rtx5090-sglang)"
+# Sandboxes run on the host network (ufw on prg drops container->host traffic) and reach the
+# server at 127.0.0.1:30002 (API-key protected). YUKA_BASE_URL/YUKA_MODEL/YUKA_API_KEY are substituted at `yuka matrix` time.
+name: prg-sglang
+description: mini-swe-agent + terminus-2 on Qwen3.8-27B via local SGLang, vanilla vs plan-first.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1          # the server runs max-running-requests=1
+timeout_multiplier: 1.0
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/chains
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}   # from `yuka serve env -p prg-rtx5090-sglang`
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions   # accepted by every candidate agent; required for base_url overrides
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 8192, input_cost_per_token: 0.0, output_cost_per_token: 0.0}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix   # adds the `mcp` package LiteLLM needs
+    kwargs: {version: "2.4.6", cost_limit: "0", config: {agent: {step_limit: 60}}}
+  - name: terminus-2
+    label: terminus2
+strategies: [vanilla, plan-first]

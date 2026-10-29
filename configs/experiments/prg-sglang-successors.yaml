@@ -1,0 +1,30 @@
+# Successor runs for the cross-agent maintainability matrix on prg: every derived (hand-off)
+# task compiled from the oracle and prg-sglang jobs, continued by each agent (vanilla).
+name: prg-sglang-successors
+description: Successors on tasks/derived/pilot via Yuka's own SGLang server.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 2
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]
+datasets:
+  - path: tasks/derived/pilot
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 8192, input_cost_per_token: 0.0, output_cost_per_token: 0.0}
+agents:
+  - name: terminus-2
+    label: terminus2
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs: {version: "2.4.6", cost_limit: "0", config: {agent: {step_limit: 60}}}
+strategies: [vanilla]

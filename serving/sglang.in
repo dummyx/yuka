@@ -1,0 +1,2 @@
+# Separate from Yuka's controller dependencies; Linux x86_64, Python 3.12.
+sglang==0.5.20

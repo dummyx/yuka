@@ -1,0 +1,3 @@
+description: Ask for an explicit written plan (files, interfaces, tests) before any edit.
+extra_instruction_paths: [prompts/plan-first.md]
+tags: [prompting, planning]

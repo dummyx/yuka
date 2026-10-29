@@ -1,0 +1,22 @@
+# SGLang alternative for TSUBAME (same model family as prg), launched through Apptainer.
+description: SGLang OpenAI server on 4xH100 via Apptainer.
+backend: sglang
+launcher: apptainer
+sif: ${SGLANG_SIF:-${SIF_DIR}/sglang.sif}
+model_path: ${SGLANG_MODEL:-Qwen/Qwen3-Coder-30B-A3B-Instruct}
+served_model_name: ${SGLANG_SERVED_NAME:-Qwen/Qwen3-Coder-30B-A3B-Instruct}
+host: 127.0.0.1
+port: ${SGLANG_PORT:-8000}
+tensor_parallel: ${SGLANG_TP:-4}
+ready_timeout_sec: 1800
+binds:
+  - ${HF_HOME}:/root/.cache/huggingface
+  - ${MODELS_DIR}:/models
+env:
+  HF_HOME: /root/.cache/huggingface
+args:
+  trust-remote-code: true
+  tool-call-parser: qwen3_coder
+  reasoning-parser: qwen3
+  context-length: 131072
+  mem-fraction-static: 0.88

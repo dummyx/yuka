@@ -1,0 +1,32 @@
+# Smallest real-model check on prg: one agent, one tiny task, against Yuka's own SGLang
+# server (`yuka serve start -p prg-rtx5090-sglang`, then eval `yuka serve env`).
+name: prg-sglang-smoke
+description: terminus-2 and mini-swe-agent on hello-yuka via Yuka's own SGLang server (Qwen3.8-27B-NVFP4).
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}   # from `yuka serve env -p prg-rtx5090-sglang`
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions   # accepted by every candidate agent; required for base_url overrides
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 8192, input_cost_per_token: 0.0, output_cost_per_token: 0.0}
+agents:
+  - name: terminus-2
+    label: terminus2
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix   # adds the `mcp` package LiteLLM needs
+    # pinned: the latest mini-swe-agent pulls a LiteLLM build that imports a missing `mcp` package (2026-10-28)
+    kwargs: {version: "2.4.6", cost_limit: "0", config: {agent: {step_limit: 30}}}
+strategies: [vanilla]

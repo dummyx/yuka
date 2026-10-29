@@ -1,0 +1,311 @@
+"""``yuka`` command line."""
+
+from __future__ import annotations
+
+import json
+import shlex
+from pathlib import Path
+
+import typer
+from rich import print as rprint
+from rich.table import Table
+
+from . import __version__
+from .util import find_repo_root, read_json
+
+app = typer.Typer(help="Yuka: benchmark ways of using coding agents (Harbor-based).", no_args_is_help=True)
+tasks_app = typer.Typer(help="Task-set utilities.", no_args_is_help=True)
+images_app = typer.Typer(help="Build Docker images and SIF files for the task sets.", no_args_is_help=True)
+handoff_app = typer.Typer(help="Cross-agent hand-off (derived task) compiler.", no_args_is_help=True)
+tsubame_app = typer.Typer(help="TSUBAME 4.0 job planning.", no_args_is_help=True)
+serve_app = typer.Typer(help="Run Yuka's own OpenAI-compatible model server (SGLang/vLLM).", no_args_is_help=True)
+app.add_typer(tasks_app, name="tasks")
+app.add_typer(images_app, name="images")
+app.add_typer(handoff_app, name="handoff")
+app.add_typer(tsubame_app, name="tsubame")
+app.add_typer(serve_app, name="serve")
+
+ROOT = find_repo_root(Path(__file__).parent)
+
+
+@app.callback()
+def _main() -> None:
+    pass
+
+
+@app.command()
+def version() -> None:
+    rprint(f"yuka {__version__} (repo: {ROOT})")
+
+
+@app.command()
+def strategies(strategies_dir: Path = typer.Option(ROOT / "configs" / "strategies", "--dir")) -> None:
+    """List usage strategies."""
+    from .strategies import list_strategies
+
+    t = Table("name", "description", "knobs")
+    for s in list_strategies(strategies_dir):
+        knobs = []
+        if s.extra_instruction_paths or s.extra_instructions:
+            knobs.append("extra-instructions")
+        if s.agent_kwargs or s.agent_overrides:
+            knobs.append("agent-kwargs")
+        if s.skills:
+            knobs.append("skills")
+        if s.resume_trajectory:
+            knobs.append("resume")
+        t.add_row(s.name, s.description, ", ".join(knobs))
+    rprint(t)
+
+
+@app.command()
+def matrix(
+    experiment: Path = typer.Argument(..., help="Experiment YAML (configs/experiments/*.yaml)."),
+    out: Path | None = typer.Option(None, help="Output dir for Harbor job configs (default configs/harbor/generated/<name>)."),
+    print_commands: bool = typer.Option(True, help="Print the harbor run commands."),
+) -> None:
+    """Expand an experiment (agents x models x strategies) into Harbor job configs."""
+    from .matrix import expand, load_experiment, write_configs
+
+    spec = load_experiment(experiment)
+    cells = expand(spec, ROOT)
+    out = out or ROOT / "configs" / "harbor" / "generated" / spec.name
+    manifest = write_configs(cells, out, spec)
+    rprint(f"[green]{len(cells)} job configs[/green] -> {out}  (manifest: {manifest})")
+    if print_commands:
+        for c in cells:
+            rprint(f"  harbor run -c {shlex.quote(c.config_path)}")
+
+
+@app.command()
+def analyze(
+    paths: list[Path] = typer.Argument(..., help="Job dirs, a jobs root, or trial dirs."),
+    out: Path = typer.Option(..., "--out", "-o", help="Output directory for the analysis."),
+    manifest: list[Path] = typer.Option([], help="matrix manifest.json files (cell labels)."),
+    task_roots: list[Path] = typer.Option([ROOT / "tasks" / "chains", ROOT / "tasks" / "dev", ROOT / "tasks" / "derived"], "--task-root",
+                                          help="Where task directories live (for baselines and hand-off metadata)."),
+    tools: bool = typer.Option(True, help="Run ruff/bandit if installed."),
+    details: bool = typer.Option(True, help="Keep per-step detail JSON (file-level metrics)."),
+) -> None:
+    """Compute trajectory, code-quality, hygiene and maintainability metrics; write report.md."""
+    from .analysis.run import run
+
+    roots = []
+    for r in task_roots:
+        if r.is_dir():
+            roots.append(r)
+            roots.extend(p for p in r.iterdir() if p.is_dir() and not (p / "task.toml").exists())
+    res = run(paths, out, manifest_paths=manifest, task_roots=roots, run_tools=tools, keep_details=details)
+    rprint(f"[green]analysed[/green] {res['trials']} trials / {res['steps']} steps -> {out}/report.md")
+
+
+@handoff_app.command("compile")
+def handoff_compile(
+    job: list[Path] = typer.Option(..., "--job", help="Finished Harbor job dir(s) over chain tasks (repeatable)."),
+    out: Path = typer.Option(..., "--out", help="Derived dataset directory, e.g. tasks/derived/pilot."),
+    chains: Path = typer.Option(ROOT / "tasks" / "chains", help="Chain task dataset."),
+    manifest: Path | None = typer.Option(None, help="matrix manifest.json (for predecessor labels)."),
+    boundary: list[int] = typer.Option([], help="Hand-off after this many steps (repeatable; default: every boundary)."),
+    min_reward: float = typer.Option(1.0, help="Only hand off from predecessor steps with reward >= this (use -1 for all)."),
+    note: bool = typer.Option(True, help="Append a note that previous steps were done by someone else."),
+) -> None:
+    """Build successor tasks that start from predecessor workspace snapshots."""
+    from .handoff import compile_handoffs
+
+    man = read_json(manifest) if manifest else None
+    total = 0
+    for j in job:
+        idx = compile_handoffs(j, chains, out, manifest=man, boundaries=boundary or None,
+                               min_predecessor_reward=None if min_reward < 0 else min_reward, add_note=note)
+        rprint(f"{j.name}: {len(idx)} derived tasks")
+        total += len(idx)
+    rprint(f"[green]{total} derived tasks[/green] -> {out}  (index.json updated)")
+
+
+@tasks_app.command("list")
+def tasks_list(dataset: list[Path] = typer.Argument(None)) -> None:
+    from .tasks import iter_tasks
+
+    datasets = dataset or [ROOT / "tasks" / "dev", ROOT / "tasks" / "chains"]
+    t = Table("dataset", "task", "kind", "steps", "image")
+    for ds in datasets:
+        for task in iter_tasks(ds):
+            t.add_row(ds.name, task.name, task.kind, " → ".join(task.steps) or "-", task.docker_image or task.image_tag)
+    rprint(t)
+
+
+@tasks_app.command("materialize")
+def tasks_materialize(
+    dataset: Path = typer.Argument(..., help="Source dataset (tasks/chains, tasks/dev, tasks/derived/<x>)."),
+    out: Path = typer.Option(..., "--out"),
+    sif_dir: Path | None = typer.Option(None, help="Use <sif_dir>/<image>.sif as docker_image (Apptainer backends)."),
+    tag: str = typer.Option("latest", help="Docker tag when not using SIFs."),
+    image: list[str] = typer.Option([], help="chain=image overrides, e.g. txnledger=ghcr.io/me/yuka-task-txnledger:1"),
+) -> None:
+    """Copy a dataset with ``docker_image`` pinned for a given backend."""
+    from .tasks import materialize
+
+    overrides = dict(kv.split("=", 1) for kv in image)
+    written = materialize(dataset, out, image_for=overrides or None, sif_dir=sif_dir, tag=tag)
+    rprint(f"[green]{len(written)} tasks[/green] -> {out}")
+
+
+@images_app.command("build")
+def images_build(
+    datasets: list[Path] = typer.Argument(None),
+    tag: str = typer.Option("latest"),
+    tars: Path | None = typer.Option(None, help="Also `docker save` every image into this dir."),
+    sif: Path | None = typer.Option(None, help="Also convert tars to SIF (Apptainer-in-Docker) into this dir."),
+    base_only: bool = typer.Option(False),
+) -> None:
+    """Build yuka-base and every task image (needs Docker)."""
+    from . import images
+
+    images.build_base(ROOT)
+    if base_only:
+        return
+    built = images.build_tasks(datasets or [ROOT / "tasks" / "dev", ROOT / "tasks" / "chains"], tag=tag)
+    rprint(f"[green]built[/green] {built}")
+    if tars or sif:
+        tar_dir = tars or (ROOT / "build" / "tars")
+        tar_paths = images.save_tars(built, tar_dir)
+        if sif:
+            images.tars_to_sif(tar_paths, sif)
+
+
+@tsubame_app.command("plan")
+def tsubame_plan(
+    manifest: Path = typer.Argument(..., help="matrix manifest.json"),
+    out: Path = typer.Option(..., "--out", help="Directory for generated qsub scripts."),
+    template: Path = typer.Option(ROOT / "scripts" / "tsubame" / "job_harbor.sh"),
+    resource: str = typer.Option("node_f=1", help="AGE resource, e.g. node_f=1 or node_h=1."),
+    walltime: str = typer.Option("23:50:00"),
+    group: str = typer.Option("tga-aca-bench"),
+    n_concurrent: int = typer.Option(8),
+    env_file: str = typer.Option("$HOME/yuka/configs/tsubame.env", help="Sourced by the job for paths/model settings."),
+) -> None:
+    """Write one qsub script per matrix cell (one Harbor job per allocation; resumable)."""
+    out.mkdir(parents=True, exist_ok=True)
+    data = read_json(manifest)
+    tmpl = template.read_text()
+    scripts = []
+    for cell in data["cells"]:
+        name = cell["job_name"]
+        script = tmpl
+        for k, v in {"__JOB_NAME__": name, "__CONFIG__": cell["config_path"], "__EXPERIMENT__": data.get("experiment_path", ""), "__RESOURCE__": resource,
+                     "__WALLTIME__": walltime, "__GROUP__": group, "__N_CONCURRENT__": str(n_concurrent), "__ENV_FILE__": env_file}.items():
+            script = script.replace(k, v)
+        path = out / f"{name}.sh"
+        path.write_text(script)
+        scripts.append(path)
+    (out / "submit_all.sh").write_text("#!/bin/bash\n# Submit every cell; add -hold_jid to chain allocations past 24h.\nset -e\ncd \"$(dirname \"$0\")\"\n" +
+                                       "\n".join(f"qsub {p.name}" for p in scripts) + "\n")
+    rprint(f"[green]{len(scripts)} qsub scripts[/green] -> {out} (submit_all.sh)")
+
+
+SERVING_DIR = ROOT / "configs" / "serving"
+
+
+def _serve_ctx(profile: str):
+    from .serving import ServeState, load_profile
+
+    prof = load_profile(profile, SERVING_DIR)
+    return prof, ServeState(prof)
+
+
+@serve_app.command("profiles")
+def serve_profiles() -> None:
+    """List serving profiles."""
+    from .serving import load_profile
+
+    t = Table("profile", "backend", "launcher", "model", "endpoint")
+    for path in sorted(SERVING_DIR.glob("*.y*ml")):
+        try:
+            prof = load_profile(path, SERVING_DIR)
+            t.add_row(prof.name, prof.backend, prof.launcher, prof.served_model_name, prof.base_url)
+        except Exception as exc:  # unexpanded variables on another host are expected
+            t.add_row(path.stem, "?", "?", f"[red]{type(exc).__name__}: {str(exc)[:60]}[/red]", "")
+    rprint(t)
+
+
+@serve_app.command("install")
+def serve_install(profile: str = typer.Option(..., "--profile", "-p"), force: bool = typer.Option(False)) -> None:
+    """Create the native serving venv (hash-locked when the profile has a lock)."""
+    from .serving import install
+
+    prof, _ = _serve_ctx(profile)
+    rprint(f"[green]interpreter[/green] {install(prof, ROOT, force=force)}")
+
+
+@serve_app.command("preflight")
+def serve_preflight(profile: str = typer.Option(..., "--profile", "-p")) -> None:
+    """Check interpreter/SIF, model path and free GPU memory without starting anything."""
+    from .serving import preflight
+
+    prof, _ = _serve_ctx(profile)
+    problems = preflight(prof)
+    if problems:
+        rprint("[red]preflight failed[/red]\n  - " + "\n  - ".join(problems))
+        raise typer.Exit(1)
+    rprint(f"[green]ok[/green] {prof.name}: {prof.backend}/{prof.launcher} -> {prof.base_url}")
+
+
+@serve_app.command("start")
+def serve_start(profile: str = typer.Option(..., "--profile", "-p"), wait: bool = typer.Option(True),
+                skip_preflight: bool = typer.Option(False)) -> None:
+    """Start the server (detached) and, by default, wait until it answers."""
+    from .serving import start
+
+    prof, state = _serve_ctx(profile)
+    try:
+        info = start(prof, state, wait=wait, skip_preflight=skip_preflight)
+    except (RuntimeError, TimeoutError) as exc:
+        rprint(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+    rprint(json.dumps(info, indent=2))
+
+
+@serve_app.command("ready")
+def serve_ready(profile: str = typer.Option(..., "--profile", "-p")) -> None:
+    """Block until the running server answers /health and /v1/models."""
+    from .serving import ready
+
+    prof, state = _serve_ctx(profile)
+    rprint(json.dumps(ready(prof, state), indent=2))
+
+
+@serve_app.command("status")
+def serve_status(profile: str = typer.Option(..., "--profile", "-p")) -> None:
+    from .serving import status
+
+    prof, state = _serve_ctx(profile)
+    rprint(json.dumps(status(prof, state), indent=2))
+
+
+@serve_app.command("stop")
+def serve_stop(profile: str = typer.Option(..., "--profile", "-p")) -> None:
+    from .serving import stop
+
+    _, state = _serve_ctx(profile)
+    rprint(stop(state))
+
+
+@serve_app.command("logs")
+def serve_logs(profile: str = typer.Option(..., "--profile", "-p"), n: int = typer.Option(60)) -> None:
+    from .serving import logs
+
+    _, state = _serve_ctx(profile)
+    print(logs(state, n))
+
+
+@serve_app.command("env")
+def serve_env(profile: str = typer.Option(..., "--profile", "-p")) -> None:
+    """Print shell exports (YUKA_BASE_URL, YUKA_API_KEY, YUKA_MODEL): eval "$(yuka serve env -p X)"."""
+    from .serving import env_exports
+
+    prof, state = _serve_ctx(profile)
+    print(env_exports(prof, state), end="")
+
+
+if __name__ == "__main__":
+    app()

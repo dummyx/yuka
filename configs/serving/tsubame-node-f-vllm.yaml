@@ -1,0 +1,23 @@
+# vLLM inside a TSUBAME node_f allocation (4x H100 94 GB), launched through Apptainer.
+# Variables come from configs/tsubame.env (sourced by the job script).
+description: vLLM OpenAI server on 4xH100 via Apptainer, localhost only (Harbor sandboxes share the host network).
+backend: vllm
+launcher: apptainer
+sif: ${VLLM_SIF:-${SIF_DIR}/vllm-openai.sif}
+model_path: ${VLLM_MODEL:-Qwen/Qwen3-Coder-30B-A3B-Instruct}
+served_model_name: ${VLLM_SERVED_NAME:-Qwen/Qwen3-Coder-30B-A3B-Instruct}
+host: 127.0.0.1
+port: ${VLLM_PORT:-8000}
+tensor_parallel: ${VLLM_TP:-4}
+ready_timeout_sec: 1800
+binds:
+  - ${HF_HOME}:/root/.cache/huggingface
+  - ${MODELS_DIR}:/models
+env:
+  HF_HOME: /root/.cache/huggingface
+  HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+args:
+  max-model-len: 131072
+  enable-auto-tool-choice: true
+  tool-call-parser: qwen3_coder
+  gpu-memory-utilization: 0.90

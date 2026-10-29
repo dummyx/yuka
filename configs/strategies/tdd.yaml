@@ -1,0 +1,3 @@
+description: Test-first - write failing tests for every requirement, then make them pass, then refactor.
+extra_instruction_paths: [prompts/tdd.md]
+tags: [prompting, testing]

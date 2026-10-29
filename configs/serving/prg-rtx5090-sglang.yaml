@@ -1,0 +1,36 @@
+# Yuka-owned SGLang server on prg (RTX 5090, 32 GB). Settings follow the September toolkit's
+# verified rtx5090 profile. Binds on all interfaces (protected by the generated API key).
+# prg's ufw blocks container->host traffic, so the prg experiments run sandboxes on the host
+# network (configs/harbor/overlays/host-network.yaml) and clients use 127.0.0.1.
+description: Qwen3.8-27B-NVFP4 via SGLang 0.5.20 on the RTX 5090, for Docker sandboxes on prg.
+backend: sglang
+launcher: native
+# existing hash-locked environment from the September toolkit; `yuka serve install` recreates
+# it under ~/.yuka/serve/venv-sglang from serving/sglang-0.5.20-linux-x86_64-py312.lock.txt
+python: ${YUKA_SGLANG_PYTHON:-/home/xie/yuka/.venv-sglang/bin/python}
+install:
+  lock: serving/sglang-0.5.20-linux-x86_64-py312.lock.txt
+  python: "3.12"
+model_path: ${YUKA_MODEL_PATH:-/home/xie/models/Qwen3.8-27B-NVFP4}
+served_model_name: RadixArk/Qwen3.8-27B-NVFP4
+host: 0.0.0.0
+advertise_host: 127.0.0.1
+port: 30002
+gpus: "0"
+min_free_mib: 28000
+ready_timeout_sec: 1200
+args:
+  trust-remote-code: true
+  tool-call-parser: qwen3_coder
+  reasoning-parser: qwen3
+  attention-backend: flashinfer
+  kv-cache-dtype: fp8_e4m3
+  mamba-ssm-dtype: bfloat16
+  mem-fraction-static: 0.85
+  context-length: 65536
+  max-running-requests: 2
+  chunked-prefill-size: 2048
+  random-seed: 42
+env:
+  MAX_JOBS: "1"                      # keep first-start kernel builds from exhausting host RAM
+  TORCHINDUCTOR_COMPILE_THREADS: "1"

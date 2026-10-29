@@ -1,0 +1,116 @@
+"""Markdown report rendering for analysis outputs."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any
+
+from .stats import mean
+
+
+def _fmt(v: Any, nd: int = 3) -> str:
+    if v is None:
+        return "–"
+    if isinstance(v, float):
+        return f"{v:.{nd}f}"
+    if isinstance(v, tuple) and len(v) == 2:
+        return f"[{v[0]:.2f}, {v[1]:.2f}]"
+    return str(v)
+
+
+def table(headers: list[str], rows: list[list[Any]]) -> str:
+    out = ["| " + " | ".join(headers) + " |", "|" + "|".join("---" for _ in headers) + "|"]
+    for r in rows:
+        out.append("| " + " | ".join(_fmt(c) for c in r) + " |")
+    return "\n".join(out)
+
+
+def cell_summary(trial_rows: list[dict[str, Any]], step_rows: list[dict[str, Any]]) -> str:
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for r in trial_rows:
+        groups[(r["experiment"] or "-", r["agent_label"], r["model_label"], r["strategy"] or "-", r["kind"])].append(r)
+    rows = []
+    for key, rs in sorted(groups.items()):
+        rewards = [r["reward"] if r["reward"] is not None else 0.0 for r in rs]
+        errors = sum(1 for r in rs if r["exception"])
+        toks = [r.get("total_tokens") for r in rs]
+        secs = [r.get("agent_seconds") for r in rs]
+        rows.append([*key, len(rs), mean(rewards), sum(1 for x in rewards if x >= 1.0) / len(rs), errors, mean(toks), mean(secs)])
+    return table(["experiment", "agent", "model", "strategy", "kind", "n", "mean reward", "pass rate", "errors", "mean tokens", "mean agent s"], rows)
+
+
+def step_quality_summary(step_rows: list[dict[str, Any]]) -> str:
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for r in step_rows:
+        groups[(r["agent_label"], r["model_label"], r["strategy"] or "-")].append(r)
+    cols = ["reward", "code_cc_mean", "code_mi_mean", "code_duplication_ratio", "code_docstring_coverage", "code_ruff_violations", "code_security_total",
+            "hyg_diff_size", "hyg_scratch_files_left", "hyg_baseline_tests_modified", "traj_n_agent_steps", "traj_n_test_runs", "traj_rework_ratio", "traj_error_rate", "traj_total_tokens"]
+    rows = []
+    for key, rs in sorted(groups.items()):
+        rows.append([*key, len(rs), *[mean([r.get(c) for r in rs]) for c in cols]])
+    return table(["agent", "model", "strategy", "n steps", *[c.replace("code_", "").replace("hyg_", "").replace("traj_", "") for c in cols]], rows)
+
+
+def maintainability_report(m: dict[str, Any]) -> str:
+    if not m.get("predecessors"):
+        return "_No derived (hand-off) trials found; run `yuka handoff compile` and a successor job first._"
+    parts = ["### Maint(P → S): successor reward by predecessor", ""]
+    succ = m["successors"]
+    rows = []
+    for p in m["predecessors"]:
+        rows.append([p, *[f"{_fmt(m['matrix'][p][s]['mean'])} (n={m['matrix'][p][s]['n']})" if s in m["matrix"][p] else "–" for s in succ]])
+    parts.append(table(["predecessor \\ successor", *succ], rows))
+    parts += ["", "### MaintGap(P) = mean_S [Maint(human→S) − Maint(P→S)]", "",
+              table(["predecessor", "gap", "n successors"], [[p, v["mean"], v["n_successors"]] for p, v in m["maint_gap"].items()])]
+    parts += ["", "### SelfBias(P) = Maint(P→P) − mean_{S≠P} Maint(P→S)", "",
+              table(["predecessor", "self", "others", "bias"], [[p, v["self"], v["others_mean"], v["bias"]] for p, v in m["self_bias"].items()])]
+    parts += ["", "### Robustness(S): sensitivity of a successor to who wrote the code", "",
+              table(["successor", "mean over P", "std over P", "n P"], [[s, v["mean_over_predecessors"], v["std_over_predecessors"], v["n_predecessors"]] for s, v in m["robustness"].items()])]
+    if m["cost_tax"]:
+        parts += ["", "### CostTax(P→S): successor tokens relative to human-written predecessor code", "",
+                  table(["pair", "tokens", "human-base tokens", "tax"], [[k, v["successor_tokens"], v["human_base_tokens"], v["tax"]] for k, v in m["cost_tax"].items()])]
+    if m["session_continuation"]:
+        parts += ["", "### Session continuation: same trial (memory kept) vs fresh session on own code", "",
+                  table(["agent", "same session", "n", "fresh session", "bonus"], [[a, v["same_session"], v["n"], v["fresh_session"], v["session_bonus"]] for a, v in m["session_continuation"].items()])]
+    return "\n".join(parts)
+
+
+def near_miss_summary(step_rows: list[dict[str, Any]]) -> str:
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for r in step_rows:
+        groups[(r["agent_label"], r["model_label"], r["strategy"] or "-", r["kind"])].append(r)
+    rows = []
+    for key, rs in sorted(groups.items()):
+        full = sum(1 for r in rs if (r.get("reward") or 0) >= 1.0)
+        new_ok = sum(1 for r in rs if (r.get("step_pass") or 0) >= 1.0)
+        rows.append([*key, len(rs), full / len(rs), new_ok / len(rs),
+                     mean([r.get("step_pass_frac") for r in rs]), mean([r.get("regression_pass_frac") for r in rs]),
+                     mean([r.get("n_failed_tests") for r in rs])])
+    return table(["agent", "model", "strategy", "kind", "n steps", "steps fully passed", "new tests all pass",
+                  "mean step_pass_frac", "mean regression_pass_frac", "mean failed tests"], rows)
+
+
+def failed_tests_summary(step_rows: list[dict[str, Any]], top: int = 20) -> str:
+    agent_rows = [r for r in step_rows if not r.get("is_human")]
+    if not agent_rows:
+        return "_No agent trials._"
+    per_step: dict[tuple, set] = defaultdict(set)
+    failing: dict[tuple, set] = defaultdict(set)
+    cells_failing: dict[tuple, set] = defaultdict(set)
+    for r in agent_rows:
+        loc = (r["chain"], r["step"])
+        per_step[loc].add(r["trial_name"])
+        cell = (r["agent_label"], r["model_label"], r["strategy"] or "-")
+        for test in r.get("failed_tests") or []:
+            failing[(loc, test)].add(r["trial_name"])
+            cells_failing[(loc, test)].add(cell)
+    if not failing:
+        return "_No failing hidden tests._"
+    n_cells = len({(r["agent_label"], r["model_label"], r["strategy"] or "-") for r in agent_rows})
+    ranked = sorted(failing.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:top]
+    rows = []
+    for (loc, test), trials in ranked:
+        n_c = len(cells_failing[(loc, test)])
+        note = "all cells – check spec" if n_c == n_cells and n_cells > 1 else ""
+        rows.append([f"{loc[0]}/{loc[1]}", test.replace("|", "\\|"), f"{len(trials)}/{len(per_step[loc])}", f"{n_c}/{n_cells}", note])
+    return table(["chain/step", "test", "trials failing", "cells failing", "note"], rows)

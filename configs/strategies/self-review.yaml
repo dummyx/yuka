@@ -1,0 +1,3 @@
+description: Finish with a mandatory self-review pass against a checklist before declaring done.
+extra_instruction_paths: [prompts/self-review.md]
+tags: [prompting, review]
