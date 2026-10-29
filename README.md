@@ -78,8 +78,8 @@ Verified:
 * reference solutions pass their hidden suites and fail without them (local simulation, `tests/`);
 * `prg` (Docker): oracle on dev + chains → `yuka handoff compile` (4 derived tasks from the human
   baseline) → oracle on the derived tasks → `yuka analyze` report (`docs/examples/`);
-* TSUBAME 4.0 (Harbor `singularity` backend, cpu_4 job): oracle passes on the public-image task
-  and on the custom `yuka-base` image converted to SIF in a compute job;
+* TSUBAME 4.0 (Harbor `singularity` backend): oracle passes on both chains inside Apptainer
+  sandboxes, and the first real-model matrix (below) ran end to end inside qsub allocations;
 * every generated model config (`mini-swe-agent`, `terminus-2` on an OpenAI-compatible server)
   passes `harbor run --dry-run`.
 
@@ -87,7 +87,16 @@ Model serving is self-contained (`yuka serve`: SGLang/vLLM, native venv or Appta
 key). First real-model runs on `prg` against Yuka's own SGLang server (Qwen3.8-27B-NVFP4):
 Terminus-2 and mini-swe-agent (via `yuka.harbor.agents:MiniSweAgentMcpFix`) both solve
 `hello-yuka` with full trajectory and code metrics (`docs/examples/prg-model-smoke-report.md`).
-TSUBAME model runs still need a vLLM SIF and weights on group disk.
+
+TSUBAME 4.0 first model runs (2026-10-29/30, `configs/experiments/tsubame-smoke.yaml`,
+`docs/examples/tsubame-smoke-report.md`): vLLM v0.32.0 in Apptainer via `yuka serve`, Harbor
+sandboxes from SIFs, 2 scaffolds × 4 models (Qwen3.8-Flash-Next-FP8 on 4×H100, Qwen3.8-27B-FP8,
+Qwen3.5-9B and 4B on one H100 each) on `hello-yuka` and both chains, 24 trials / 56 steps, all
+verified. Both Qwen3.8 models solve both chains with Terminus-2 (Flash-Next also with
+mini-swe-agent); the 9B/4B are near misses on validation edge cases, and the strongest cell
+spends 10× the tokens of an equally successful one. Getting valid numbers took three fixes
+(shared-node port collision, vLLM tool calling for mini-swe-agent, Harbor staging on XFS under
+fakeroot), all in the repo and documented in `docs/tsubame.md`.
 
 Pilot 1 on `prg` (2026-10-28, `scripts/prg/pilot.sh`: 2 agents × {vanilla, plan-first} on both
 chains, then hand-off compile and successor runs) completed end to end, 24 trials / 48 steps

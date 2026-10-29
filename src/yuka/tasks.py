@@ -9,7 +9,7 @@ from pathlib import Path
 from .util import read_toml, write_toml
 
 IMAGE_PREFIX = "yuka-task-"
-BASE_IMAGE = "yuka-base:0.1"
+BASE_IMAGE = "yuka-base:0.2"
 SKIP_COPY = {".pytest_cache", "__pycache__", ".ruff_cache", ".venv"}
 
 

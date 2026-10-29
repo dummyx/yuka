@@ -1,0 +1,38 @@
+# First real model run on TSUBAME 4.0: vLLM served by `yuka serve` inside the same allocation
+# (scripts/tsubame/job_harbor.sh), Harbor's singularity backend, both agents, vanilla strategy,
+# the dev task plus both chains. Generate qsub scripts with
+#   uv run yuka matrix configs/experiments/tsubame-smoke.yaml --out configs/harbor/generated/tsubame-smoke
+#   uv run yuka tsubame plan configs/harbor/generated/tsubame-smoke/manifest.json --out build/qsub/tsubame-smoke \
+#       --model-env configs/tsubame/models/qwen3.8-27b-fp8.env --walltime 02:00:00 --n-concurrent 4
+# ${VAR} values come from configs/tsubame.env + the model env (sourced by the job script before `yuka matrix`).
+name: tsubame-smoke
+description: TSUBAME first model runs - mini-swe-agent + terminus-2, vanilla, vLLM served in-allocation; model chosen by YUKA_MODEL_ENV.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: 1
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}   # keep bind-paths (/etc/hosts etc.); Harbor's default also drops them
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/chains
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 0.0}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix   # skips the in-sandbox install (pre-baked in yuka-base:0.2)
+    kwargs: {version: "2.4.6", cost_limit: "0", config: {agent: {step_limit: 60}}}
+  - name: terminus-2
+    label: terminus2
+strategies: [vanilla]

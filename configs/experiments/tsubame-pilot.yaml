@@ -16,9 +16,9 @@ environment:
 datasets:
   - path: build/tasks/chains
 models:
-  # served by `yuka serve start -p tsubame-node-f-vllm` inside the allocation (job_harbor.sh)
-  - name: ${YUKA_MODEL:-openai/Qwen/Qwen3-Coder-30B-A3B-Instruct}
-    label: qwen3-coder-30b
+  # served by `yuka serve start -p tsubame-vllm` inside the allocation (job_harbor.sh); model from configs/tsubame/models/*.env
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
     base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
     api_key_env: YUKA_API_KEY
     api_format: openai_chat_completions   # accepted by every candidate agent; required for base_url overrides

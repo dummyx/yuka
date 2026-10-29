@@ -1,4 +1,5 @@
-# yuka-base: shared base image for Yuka tasks.
+# yuka-base: shared base image for Yuka tasks. Pins checked against PyPI/GHCR on 2026-10-29
+# (uv 0.13.6, uvicorn 0.54.0, fastapi 0.162.0, pytest 9.2.0, mini-swe-agent 2.4.6); bump the tag when they change.
 #
 # Designed to work under both Docker and Harbor's Singularity/Apptainer
 # environment on HPC (TSUBAME 4.0):
@@ -21,13 +22,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Harbor singularity exec server venv (see harbor/environments/singularity/bootstrap.sh)
 RUN python3 -m venv /opt/harbor-server \
-    && /opt/harbor-server/bin/pip install --no-cache-dir "uvicorn==0.38.0" "fastapi==0.128.0"
+    && /opt/harbor-server/bin/pip install --no-cache-dir "uvicorn==0.54.0" "fastapi==0.162.0"
 
 # uv for fast, pinned installs inside tasks
-COPY --from=ghcr.io/astral-sh/uv:0.9.7 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
 
 # Task interpreter with pytest available for shared-mode verification
-RUN pip3 install --no-cache-dir --break-system-packages "pytest==8.4.1"
+RUN pip3 install --no-cache-dir --break-system-packages "pytest==9.2.0"
+
+# mini-swe-agent toolchain pre-baked for HPC sandboxes (Apptainer: 64 MiB writable overlay, no
+# guaranteed DNS). yuka.harbor.agents:MiniSweAgentMcpFix skips Harbor's install when it finds it.
+# Bump MINI_SWE_AGENT_VERSION together with the `version` kwarg in configs/experiments/*.yaml.
+ARG MINI_SWE_AGENT_VERSION=2.4.6
+ENV PATH="/root/.local/bin:${PATH}"
+RUN uv python install 3.12 \
+    && uv tool install --python 3.12 "mini-swe-agent==${MINI_SWE_AGENT_VERSION}" \
+         --with 'litellm[mcp]' --with orjson --with fastapi --with mcp \
+    && /root/.local/share/uv/tools/mini-swe-agent/bin/python -c 'import mcp.types' \
+    && mini-swe-agent --help >/dev/null \
+    && rm -rf /root/.cache/uv
 
 RUN git config --system user.email "agent@yuka.local" \
     && git config --system user.name "yuka-agent" \

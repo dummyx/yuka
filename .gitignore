@@ -13,3 +13,4 @@ dist/
 .DS_Store
 tasks/derived/
 configs/harbor/generated/
+/analysis/

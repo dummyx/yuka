@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from pathlib import Path
 
@@ -178,29 +179,41 @@ def tsubame_plan(
     manifest: Path = typer.Argument(..., help="matrix manifest.json"),
     out: Path = typer.Option(..., "--out", help="Directory for generated qsub scripts."),
     template: Path = typer.Option(ROOT / "scripts" / "tsubame" / "job_harbor.sh"),
-    resource: str = typer.Option("node_f=1", help="AGE resource, e.g. node_f=1 or node_h=1."),
+    resource: str | None = typer.Option(None, help="AGE resource, e.g. node_f=1; default: YUKA_RESOURCE from --model-env, else node_f=1."),
     walltime: str = typer.Option("23:50:00"),
     group: str = typer.Option("tga-aca-bench"),
     n_concurrent: int = typer.Option(8),
     env_file: str = typer.Option("$HOME/yuka/configs/tsubame.env", help="Sourced by the job for paths/model settings."),
+    model_env: str | None = typer.Option(None, help="configs/tsubame/models/<name>.env sourced after env-file (model, TP, resource)."),
+    bundle: bool = typer.Option(True, help="One qsub script runs every cell of the manifest in sequence sharing the model server; --no-bundle writes one script per cell."),
 ) -> None:
-    """Write one qsub script per matrix cell (one Harbor job per allocation; resumable)."""
+    """Write qsub scripts for a matrix: one allocation per bundle (default: all cells of the manifest), resumable."""
     out.mkdir(parents=True, exist_ok=True)
     data = read_json(manifest)
     tmpl = template.read_text()
+    if resource is None and model_env:
+        m = re.search(r"^export YUKA_RESOURCE=(\S+)", (ROOT / model_env).read_text() if not Path(model_env).is_absolute() else Path(model_env).read_text(), re.M)
+        resource = m.group(1) if m else None
+    resource = resource or "node_f=1"
+    cells = data["cells"]
+    groups = [cells] if bundle else [[c] for c in cells]
     scripts = []
-    for cell in data["cells"]:
-        name = cell["job_name"]
+    for grp in groups:
+        if not grp:
+            continue
+        stem = f"{data['experiment']}__{grp[0].get('model_label') or 'bundle'}" if bundle else grp[0]["job_name"]
+        config_dir = str(Path(grp[0]["config_path"]).parent)
         script = tmpl
-        for k, v in {"__JOB_NAME__": name, "__CONFIG__": cell["config_path"], "__EXPERIMENT__": data.get("experiment_path", ""), "__RESOURCE__": resource,
-                     "__WALLTIME__": walltime, "__GROUP__": group, "__N_CONCURRENT__": str(n_concurrent), "__ENV_FILE__": env_file}.items():
+        for k, v in {"__JOB_NAME__": stem, "__JOB_NAMES__": " ".join(c["job_name"] for c in grp), "__CONFIG_DIR__": config_dir,
+                     "__EXPERIMENT__": data.get("experiment_path", ""), "__RESOURCE__": resource, "__WALLTIME__": walltime,
+                     "__GROUP__": group, "__N_CONCURRENT__": str(n_concurrent), "__ENV_FILE__": env_file, "__MODEL_ENV__": model_env or ""}.items():
             script = script.replace(k, v)
-        path = out / f"{name}.sh"
+        path = out / f"{stem}.sh"
         path.write_text(script)
         scripts.append(path)
-    (out / "submit_all.sh").write_text("#!/bin/bash\n# Submit every cell; add -hold_jid to chain allocations past 24h.\nset -e\ncd \"$(dirname \"$0\")\"\n" +
-                                       "\n".join(f"qsub {p.name}" for p in scripts) + "\n")
-    rprint(f"[green]{len(scripts)} qsub scripts[/green] -> {out} (submit_all.sh)")
+    (out / "submit_all.sh").write_text("#!/bin/bash\n# Submit every script; add -hold_jid to chain allocations past 24h.\nset -e\ncd \"$(dirname \"$0\")\"\n" +
+                                       "\n".join(f"qsub -g {group} {p.name}" for p in scripts) + "\n")
+    rprint(f"[green]{len(scripts)} qsub scripts[/green] -> {out} (submit_all.sh; resource {resource}, walltime {walltime})")
 
 
 SERVING_DIR = ROOT / "configs" / "serving"

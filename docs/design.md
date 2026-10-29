@@ -149,7 +149,7 @@ Column families:
 | where | Harbor env | model serving | notes |
 |---|---|---|---|
 | `prg` (RTX 5090) | `docker` + host-network overlay | `yuka serve -p prg-rtx5090-sglang`: pinned SGLang 0.5.20 venv on `:30002` with a generated key; `ufw` on prg drops container→host traffic, so `configs/harbor/overlays/host-network.yaml` puts sandboxes on the host network and they use `127.0.0.1` | pipeline smoke tests, image builds, SIF export |
-| TSUBAME 4.0 | `singularity` | `yuka serve -p tsubame-node-f-vllm` (or `-sglang`): Apptainer `--nv` inside the same `node_f` allocation, localhost | see `docs/tsubame.md` |
+| TSUBAME 4.0 | `singularity` | `yuka serve -p tsubame-vllm`: Apptainer `--nv` inside the same `node_q`/`node_f` allocation, localhost; model chosen by `configs/tsubame/models/*.env` | see `docs/tsubame.md` |
 
 Serving is part of Yuka (`src/yuka/serving.py`, profiles in `configs/serving/`): the server,
 its API key and its launch record belong to the run, so a result never depends on an endpoint

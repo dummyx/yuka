@@ -1,25 +1,108 @@
 # Running Yuka on TSUBAME 4.0
 
-Facts verified on 2026-10-28 from `login1` (user `un02636`, group `tga-aca-bench`, 160 points
-balance; group disk not yet allocated) and from the user guide
-(https://www.t4.cii.isct.ac.jp/docs/, see `docs/research/tsubame4-execution.md`):
+Facts verified on 2026-10-28/29 from `login1` (user `un02636`, group `tga-aca-bench`, ~160 points;
+group disk not yet allocated) and from the user handbook (https://www.t4.cii.isct.ac.jp/docs/,
+re-read in full on 2026-10-29; see also `docs/research/tsubame4-execution.md`). Every rule below
+has a counterpart in `scripts/tsubame/` or `configs/tsubame.env.example`.
 
-* **No Docker.** Apptainer 1.4.0 is on `PATH` (`/usr/bin/apptainer`, `singularity` alias).
-  `allow setuid = yes`, overlay/underlay enabled, no `/etc/subuid` entry for users, so
-  `--fakeroot` runs in the root-mapped single-user mode. Harbor's `singularity` environment
-  uses `exec --writable-tmpfs --fakeroot --containall --pid`.
-* **Login nodes cannot build images**: `apptainer pull docker://alpine` fails in
-  `mksquashfs` ("Failed to create thread", `ulimit -u` is 150) and processes are killed after
-  10 min / 4 GB. Everything heavy, including the Harbor orchestrator, runs inside `qsub` jobs.
-* **Compute nodes have direct internet** (no proxy), so `apptainer pull`, `pip`, and
-  Hugging Face downloads work inside jobs. Login nodes also reach GitHub/PyPI/HF.
-* Scheduler is Altair Grid Engine: `qsub -g tga-aca-bench -l node_f=1 -l h_rt=23:50:00`.
-  Resource types seen: `node_f/h/q/o`, `gpu_1`, `gpu_h`, `cpu_4/8/16/40/80/160`. Hard 24 h limit;
-  chain allocations with `-hold_jid`. Node-local NVMe is `$T4TMPDIR`.
-* System Python is 3.9; Harbor needs ≥ 3.12 → `uv` installs a managed interpreter in `$HOME`.
-* Home quota is 125 GB. Put SIFs, model weights, HF cache and job outputs on group disk
-  (`/gs/bs/tga-aca-bench/yuka`, HDD Lustre; purchase units first) and keep run-time sockets
-  and staging on `$T4TMPDIR` (tmux sockets on Lustre are known to hang).
+### Scheduler (Altair Grid Engine)
+
+* `qsub -g tga-aca-bench -l <type>=<n> -l h_rt=HH:MM:SS script.sh`; `-l` resource and `h_rt`
+  are mandatory, one resource type per job. **24 h hard limit**, longer only via portal
+  reservations. `-hold_jid` chains jobs; `-p -5` is the default priority (`-4`/`-3` cost more).
+* Resource types used here: `cpu_4/8/16` (0.015/0.03/0.06 pt/h; 20/40/83 GiB local scratch,
+  9.2/18.4/36.8 GB RAM), `gpu_1` (1×H100, 8 cores, 96 GB, 0.2 pt/h), `node_q` (1×H100, 48 cores,
+  192 GB, 415 GiB scratch, 0.25 pt/h), `node_f` (4×H100, 192 cores, 768 GB, 1.0 pt/h).
+* Billing = nodes × type coefficient × priority coefficient × (0.7 × max(actual, 300 s) +
+  0.1 × requested) / 3600: a fully used node_f hour ≈ 0.8 pt, unused requested time costs 0.1×,
+  minimum 5 min. Request honest wall times.
+* **Trial runs**: submit *without* `-g` → free, ≤ 3 min, ≤ 2 resource units, one at a time.
+  `scripts/tsubame/job_gpu_trial.sh` uses this to prove `apptainer exec --nv` on the vLLM SIF
+  before any node_q/node_f points are spent.
+* Limits (2025-12): 30 running jobs per user on weekdays (100 at weekends), 2000 queued,
+  node_f rarely backfills (busy season Oct–Mar), `node_q`/`cpu_*` schedule quickly.
+* `qacct -j <id>` after the fact: `exit_status 137` + high `maxvmem` = killed for memory.
+  `$T4TMPDIR` (node-local NVMe) is **deleted at job end**; `/tmp` must not be written directly
+  (use `$TMPDIR`/`$T4TMPDIR`); `module purge` before any `module load`; `-V` breaks modules.
+* Prohibited: cron, servers on login nodes, `qstat` polling every few seconds (our waiters
+  poll every 4–5 min), mass submissions, processes > 10 min or > 4 GB on login nodes (so the
+  Harbor orchestrator, `uv sync`-heavy work, SIF builds and downloads all run inside jobs; login
+  nodes also cap a user at 150 processes, hence the `RAYON_NUM_THREADS=4` settings).
+
+### Storage
+
+* Home + work share **125 GiB** (Lustre SSD); group disk is bought monthly (`/gs/bs` HDD in
+  1 TB units, `/gs/fs` SSD in 100 GB units); exceeding a group quota revokes all access,
+  including delete, at month start. Lustre is hostile to many small files: Harbor job dirs
+  go on home for now and should be tarred before archiving; Apptainer caches and the vLLM
+  scratch (`/root`, `/tmp` inside the container) live on `$T4TMPDIR`.
+* With no group disk yet, `configs/tsubame.env` points `YUKA_GS` at `$HOME/yuka-gs`
+  (task SIFs ≈ 3 × 0.4 GB, vLLM image ≈ 10 GB, persistent weights 31 + 18 + 8 GB: fits the home
+  quota; Flash-Next's 186 GB is fetched per job onto `$T4TMPDIR`).
+
+### Containers
+
+* Apptainer 1.4.0 is the only runtime (no Docker). `--nv` binds the host driver; no CUDA
+  module is needed for containers. `--fakeroot` runs root-mapped (no `/etc/subuid`), which
+  Harbor's singularity backend uses. Images must have glibc ≥ 2.34 (RHEL 9 host fakeroot).
+* **`sessiondir max size = 64`** in `/etc/apptainer/apptainer.conf`: the `--writable-tmpfs`
+  overlay Harbor gives every sandbox is 64 MiB. Agent toolchains therefore cannot be installed
+  at trial start; `yuka-base:0.2` pre-bakes mini-swe-agent 2.4.6 (+ `mcp`) and
+  `yuka.harbor.agents:MiniSweAgentMcpFix` skips Harbor's install when it finds it. The vLLM
+  server container gets real scratch directories bound as `/root` and `/tmp` instead.
+* Default bind paths are only `/etc/localtime` and `/etc/hosts`; Harbor suppresses even those
+  (`--no-mount bind-paths`). The jobs pass `singularity_no_mount=home,tmp` and
+  `job_oracle_chains.sh` checks DNS inside the sandbox both ways.
+* Login nodes cannot build SIFs (`mksquashfs` needs more threads than the 150-process cap);
+  `job_build_sifs.sh` converts tarballs and pulls `vllm/vllm-openai:${VLLM_IMAGE_TAG}` on `cpu_16`.
+* **Shared nodes share `localhost`.** `node_q`, `node_o`, `gpu_1`, `gpu_h` and `cpu_*` jobs are
+  slices of a physical node, so other users' jobs on the same node see the same ports. On
+  2026-10-29 our first 27B job found port 8000 already taken by another user's vLLM (serving a
+  different model); our server died on bind while the foreign one answered the health check,
+  and both cells ran against the wrong endpoint. `yuka serve` now picks a free port
+  (`port: auto`), refuses a fixed port that is in use, and only reports ready when `/v1/models`
+  lists *our* served model. Only `node_f` gives a whole node.
+* **vLLM must have tool calling on for mini-swe-agent.** mini-swe-agent 2.x sends OpenAI
+  function calls (`tool_choice: auto`); vLLM answers HTTP 400 (`"auto" tool choice requires
+  --enable-auto-tool-choice and --tool-call-parser`) unless both flags are set, and the agent
+  dies at step 1 of every trial. The 2026-10-29 first pass lost all four mswea cells this way
+  while Terminus-2 (plain text) was fine. `tsubame-vllm` now sets `enable-auto-tool-choice`
+  and `tool-call-parser: qwen3_coder` (the parser the Qwen3.5 cards and the Qwen3.8 cookbook
+  prescribe; `VLLM_TOOL_PARSER` overrides it). A cheap guard: the first thing to read in a
+  finished job is the mswea `hello-yuka` reward, which must be 1 for every model.
+* **Harbor's staging directory must be on tmpfs.** With no `/etc/subuid` entry, Apptainer runs
+  `--fakeroot` as "fakeroot command combined with root-mapped namespace": every sandbox process
+  has `libfakeroot.so` preloaded and a `faked` daemon that records file modes by device+inode.
+  Harbor copies artifacts *out* through `/staging` (recorded by `faked`), the host deletes them,
+  and on XFS (`$T4TMPDIR`) the next upload's files get the freed inode numbers back, so `faked`
+  reports a plain file as a directory and `cp -r /staging/tests/. /tests/` fails with
+  `Not a directory`; Harbor then aborts the remaining steps. On 2026-10-29 this hit 6 of 16
+  chain trials (never a single-step task; the uploads come after the downloads only in
+  multi-step trials). Reproduced on the login node: 13/60 upload rounds fail on XFS, 0/60 on
+  Lustre, 0/40 on tmpfs. The job scripts therefore run Harbor with
+  `TMPDIR=$YUKA_GS/tmp/harbor-$JOB_ID` (Lustre, removed in the exit trap) while vLLM scratch
+  stays on NVMe. Not `/dev/shm`: compute nodes mount it `noexec` and Harbor execs
+  `/staging/bootstrap.sh` from the staging dir (`Permission denied`, sandbox never starts).
+* Network: compute nodes reach the internet directly (SINET6; NAT 131.112.133.241/242), so
+  `apptainer pull`, `hf download` and `uv` work inside jobs. Apptainer shares the host
+  network namespace: the vLLM server on `127.0.0.1:8000` is reachable from every sandbox.
+
+### Component versions (checked 2026-10-29)
+
+Pick the newest release at setup time and record it here; the first draft of this runbook shipped a
+year-old model and a six-month-old vLLM because defaults were copied without checking.
+
+| component | pinned | where | newest seen | note |
+|---|---|---|---|---|
+| vLLM image | v0.32.0 (2026-10-18) | `configs/tsubame.env` `VLLM_IMAGE_TAG` | v0.32.0 | CUDA 13.0 image; driver 580.105 on nodes is sufficient |
+| SGLang image | v0.5.22 | `job_build_sifs.sh` (`PULL_SGLANG=1`) | v0.5.22 | prg venv runs 0.5.20; untested on TSUBAME |
+| Harbor | 0.25.0 | `pyproject.toml`, `setup_home.sh` | 0.25.0 | |
+| mini-swe-agent | 2.4.6 | `images/base/Dockerfile`, experiment kwargs | 2.4.6 | pre-baked in `yuka-base:0.2` |
+| uv (in image) | 0.13.6 | `images/base/Dockerfile` | 0.13.6 | |
+| uvicorn / fastapi | 0.54.0 / 0.162.0 | `images/base/Dockerfile` | same | Harbor's exec server venv |
+| pytest (in image) | 9.2.0 | `images/base/Dockerfile` | 9.2.0 | both chains' suites pass under it |
+| base OS | ubuntu:24.04 | `images/base/Dockerfile` | 26.04 LTS exists | kept on 24.04 LTS (glibc 2.39 ≥ host 2.34); revisit |
+| models | Qwen3.8-27B-FP8, Qwen3.8-Flash-Next-FP8 (Aug 2026), Qwen3.5-9B/4B (Feb 2026) | `configs/tsubame/models/` | | Qwen3.8 has no small variant |
 
 ## One-time setup
 
@@ -35,51 +118,98 @@ allocated it points `YUKA_GS` at `$HOME/yuka-gs` (done on 2026-10-28); switch it
 outputs will not fit in the 125 GB home quota. Login nodes cap a user at ~150 threads, so
 the scripts set `RAYON_NUM_THREADS`/`UV_CONCURRENT_*` small; `uv` crashes otherwise.
 
-## Images
+## Staging: images and weights (`job_build_sifs.sh`)
 
-Task images are built with Docker on `prg`, exported as tarballs and converted to SIF on a
-TSUBAME compute node (the conversion needs `mksquashfs`, which login nodes block):
+Task images are built with Docker on `prg`, exported as tarballs, relayed through the laptop
+(prg has no route to TSUBAME) and converted to SIF on a compute node; the same job pulls the
+vLLM image and downloads the model weights (compute nodes have internet):
 
 ```bash
-# prg: build
-ssh prg 'cd ~/yuka-bench && uv run yuka images build'
-# laptop: relay prg -> laptop -> tsubame (prg has no route to TSUBAME), gzip in flight
-bash scripts/images/relay_to_tsubame.sh                        # all yuka-task-* images, or name some
-# tsubame (login node): tars -> SIF on a compute node, plus vllm-openai pull (SKIP_VLLM_PULL=1 to skip)
-ssh tsubame 'cd ~/yuka && qsub -g tga-aca-bench scripts/tsubame/job_build_sifs.sh'
+ssh prg 'cd ~/yuka-bench && uv run yuka images build'                   # yuka-base:0.2 + yuka-task-*
+bash scripts/images/relay_to_tsubame.sh                                 # all yuka-task-* images, or name some
+ssh tsubame 'cd ~/yuka && qsub -g tga-aca-bench scripts/tsubame/job_build_sifs.sh'   # cpu_16, ≤ 2 h, ~0.1 pt
 ```
 
-Alternative when a registry is available: push `yuka-task-*` to GHCR and let
-`job_build_sifs.sh` pull them; or let Harbor convert at run time by leaving a registry name
-in `docker_image` (the cache dir is file-locked, so concurrent trials are safe).
+Idempotent: existing SIFs and weights are skipped (`-v REBUILD_SIFS=1`, `-v REDOWNLOAD_MODEL=1`,
+`-v TARS_DIR=/nonexistent` to pull only the server image and weights). `HF_MODEL`,
+`VLLM_IMAGE_TAG` and the paths come from `configs/tsubame.env`.
 
 Then pin the datasets to the SIFs (derived hand-off datasets reuse the chain image, so they
 only need materialising, never rebuilding):
 
 ```bash
-uv run yuka tasks materialize tasks/chains --out build/tasks/chains --sif-dir /gs/bs/tga-aca-bench/yuka/sif
-uv run yuka tasks materialize tasks/derived/pilot --out build/tasks/derived-pilot --sif-dir /gs/bs/tga-aca-bench/yuka/sif
+uv run yuka tasks materialize tasks/chains --out build/tasks/chains --sif-dir $SIF_DIR
+uv run yuka tasks materialize tasks/derived/pilot --out build/tasks/derived-pilot --sif-dir $SIF_DIR
 ```
 
-## Smoke test (cheapest first)
+## Checks before spending points
 
 ```bash
-qsub -g tga-aca-bench scripts/tsubame/job_smoke.sh      # cpu_4, 30 min: internet, fakeroot, Harbor+singularity+oracle
+qsub scripts/tsubame/job_gpu_trial.sh                         # free trial run: H100 visible inside the vLLM SIF
+qsub -g tga-aca-bench scripts/tsubame/job_smoke.sh            # cpu_4, 30 min: Harbor+singularity+oracle on dev tasks
+qsub -g tga-aca-bench scripts/tsubame/job_oracle_chains.sh    # cpu_8, 40 min: chains, DNS, pre-baked agent, overlay size
 ```
 
-It pulls `python:3.12-slim`, runs the oracle on `tasks/dev/hello-public`, and, if the custom
-SIF exists, on `hello-yuka`. Check `logs/yuka-smoke.o*` and the printed `reward.json` lines.
+`job_oracle_chains.sh` prints `DNS ok/BROKEN` for Harbor's default mounts and for
+`home,tmp`, the pre-baked mini-swe-agent version, how many MiB the overlay accepts, and the
+per-step `reward.json` of the oracle on both chains.
+
+## First model runs (`configs/experiments/tsubame-smoke.yaml`)
+
+Models are chosen per allocation through `configs/tsubame/models/<name>.env` (HF id, where the
+weights live, served name, tensor parallel, resource type); one experiment file serves all of
+them because the model name/label are `${VAR}`s. `yuka tsubame plan` bundles every cell of a
+manifest (here: both agents, vanilla) into one qsub script so the cells share one model server:
+
+```bash
+source configs/tsubame.env
+for m in qwen3.8-27b-fp8 qwen3.8-flash-next-fp8 qwen3.5-9b qwen3.5-4b; do
+  ( source configs/tsubame/models/$m.env
+    uv run yuka matrix configs/experiments/tsubame-smoke.yaml --out configs/harbor/generated/tsubame-smoke-$m
+    uv run yuka tsubame plan configs/harbor/generated/tsubame-smoke-$m/manifest.json --out build/qsub/tsubame-smoke \
+        --model-env configs/tsubame/models/$m.env --walltime 02:30:00 --n-concurrent 4 )
+done
+qsub -g tga-aca-bench -hold_jid <staging job> build/qsub/tsubame-smoke/tsubame-smoke__qwen3.8-27b-fp8.sh
+```
+
+The job sources both env files, fetches node-local weights when `VLLM_MODEL` is not on
+persistent storage (Qwen3.8-Flash-Next-FP8, 186 GB, does not fit the 125 GB home quota; it
+lands on `$T4TMPDIR` in 19–32 min, so plan several cells per node_f allocation), starts vLLM through `yuka serve` (profile
+`tsubame-vllm`, Apptainer `--nv`, scratch bound as `/root` and `/tmp`), regenerates the cell
+configs with that node's endpoint and key, runs each cell with `harbor run` (or `job resume`),
+analyses it, copies the server log to `$JOBS_DIR/serve-logs/`, and stops the server.
+Cost per bundle: node_f ≈ 0.8 pt/h, node_q ≈ 0.2 pt/h of actual use.
+
+## Results of the first model runs (2026-10-29/30)
+
+Full write-up with per-cell numbers: `docs/examples/tsubame-smoke-report.md`. Step rewards
+(strict), chains as three steps in order:
+
+| model | allocation | mswea hello / ratelimit / txnledger | Terminus-2 hello / ratelimit / txnledger |
+|---|---|---|---|
+| Qwen3.8-Flash-Next-FP8 | node_f, TP 4 | 1 / 1 1 1 / 1 1 1 | 1 / 1 1 1 / 1 1 1 |
+| Qwen3.8-27B-FP8 | node_q | 1 / 0 0 0 / 1 1 1 | 1 / 1 1 1 / 1 1 1 |
+| Qwen3.5-9B | node_q | 1 / 1 1 0 / 1 0 0 | 1 / 0 0 0 / 1 0 0 |
+| Qwen3.5-4B | node_q | 1 / 0 0 0 / 1 0 0 | 1 / 0 0 0 / 0 0 0 |
+
+Measured durations: server ready in 2.5 (4B), 3 (9B), 5.5–6 (27B) and 4.5 min (Flash-Next,
+after the download); both cells of a model, 4 concurrent trials each, finish in 12–31 min on
+node_q and 24 min on node_f. A valid pass of this matrix costs ≈2 points. The three failure
+modes that invalidated the first passes (shared port, vLLM tool calling, XFS inode reuse under
+fakeroot) are described under *Containers* above. After any job, check first that every
+mini-swe-agent `hello-yuka` reward is 1 and that no `steps/*/` directory lacks
+`verifier/reward.json`.
 
 ## Full runs
 
 One Harbor job (= one matrix cell) per allocation. The job script runs
 `yuka serve start -p $YUKA_SERVE_PROFILE --wait` (vLLM or SGLang from a SIF with `--nv`,
-tensor-parallel over the node's 4×H100, localhost:8000, generated API key, state on
+tensor-parallel over the node's 4×H100, a free localhost port, generated API key, state on
 `$T4TMPDIR`), exports the endpoint with `yuka serve env`, regenerates the cell's config, and
 runs Harbor with `n_concurrent` trials; Apptainer shares the host network, so agents in the
-sandboxes reach `http://127.0.0.1:8000/v1` directly (Harbor auto-allowlists the base URL).
-Model weights: `huggingface-cli download <model> --local-dir $MODELS_DIR/<name>` inside a
-compute job (internet available), then set `VLLM_MODEL` to that directory in `tsubame.env`.
+sandboxes reach the server on `127.0.0.1` directly (Harbor auto-allowlists the base URL).
+Model weights are staged by `job_build_sifs.sh` (`HF_MODELS` in `tsubame.env`); models that do
+not fit home are fetched per allocation by the job script (`VLLM_MODEL` under `$T4TMPDIR`).
 
 ```bash
 uv run yuka matrix configs/experiments/tsubame-pilot.yaml
@@ -92,9 +222,10 @@ Re-submitting a cell's script resumes it (`harbor job resume -p`), and each allo
 with `yuka analyze` on that job so partial results are always available under
 `$JOBS_DIR/analysis/<job>`. Download `$JOBS_DIR` to the laptop for the full analysis.
 
-Sizing: a `node_f` hour is ≈1 point at full use; a 30B-A3B MoE in vLLM serves 8–16
-concurrent agents comfortably; 70B+ dense models need `--tensor-parallel-size 4` on a
-single node_f, or split the matrix into fewer concurrent trials.
+Sizing: a `node_f` hour is ≈1 point at full use. Measured on 2026-10-29: Qwen3.8-27B-FP8 on a
+single H100 (`node_q`, 0.25 pt/h) and Qwen3.8-Flash-Next-FP8 with TP 4 on `node_f` both served
+8 concurrent trials (two cells × 4) without queueing; prefer `node_q` for anything that fits
+one H100 and reserve `node_f` for the MoE.
 
 ## Known Harbor/Apptainer issues to watch
 

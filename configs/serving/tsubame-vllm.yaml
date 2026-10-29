@@ -1,0 +1,33 @@
+# vLLM inside a TSUBAME allocation (node_q: 1xH100, node_f: 4xH100), launched through Apptainer.
+# Model, tensor parallel and context length come from configs/tsubame/models/<name>.env; paths from
+# configs/tsubame.env; caches live on node-local $T4TMPDIR (bound as the container's /root and /tmp).
+# Thinking stays on (model default); the reasoning parser moves <think> content out of the text
+# the agents see. Tool calling must be on: mini-swe-agent 2.x sends OpenAI function calls (tool_choice=auto)
+# and vLLM rejects those with HTTP 400 unless --enable-auto-tool-choice and a parser are set. qwen3_coder is
+# the parser the Qwen3.5 model cards and the Qwen3.8 cookbook prescribe (Terminus-2 is plain text, unaffected).
+description: vLLM OpenAI server via Apptainer on TSUBAME, localhost only (Harbor sandboxes share the host network).
+backend: vllm
+launcher: apptainer
+sif: ${VLLM_SIF:-${SIF_DIR}/vllm-openai.sif}
+model_path: ${VLLM_MODEL}
+served_model_name: ${VLLM_SERVED_NAME}
+host: 127.0.0.1
+port: ${VLLM_PORT:-auto}      # node_q/gpu_1 share the host with other users' jobs: never assume 8000 is free
+tensor_parallel: ${VLLM_TP:-1}
+ready_timeout_sec: 2400
+scratch_dir: ${YUKA_SERVE_SCRATCH:-${T4TMPDIR:-/tmp}/yuka-serve-scratch}
+binds:
+  - ${HF_HOME}:/root/.cache/huggingface
+  - ${MODELS_DIR}:${MODELS_DIR}
+  - ${T4TMPDIR:-/tmp}:${T4TMPDIR:-/tmp}
+env:
+  HF_HOME: /root/.cache/huggingface
+  HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+  VLLM_LOGGING_LEVEL: INFO
+args:
+  max-model-len: ${VLLM_MAX_MODEL_LEN:-131072}
+  max-num-seqs: ${VLLM_MAX_NUM_SEQS:-32}
+  reasoning-parser: ${VLLM_REASONING_PARSER:-qwen3}
+  enable-auto-tool-choice: true
+  tool-call-parser: ${VLLM_TOOL_PARSER:-qwen3_coder}
+  gpu-memory-utilization: ${VLLM_GPU_MEM:-0.90}

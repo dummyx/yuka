@@ -24,7 +24,9 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import signal
+import socket
 import stat
 import subprocess
 import time
@@ -78,7 +80,8 @@ class ServeProfile(BaseModel):
     served_model_name: str
     revision: str | None = None
     host: str = "127.0.0.1"
-    port: int = 30001
+    port: int | Literal["auto"] = Field(default=30001, description='TCP port; "auto" (or 0) picks a free one at start. '
+                                        'Use "auto" on shared nodes (TSUBAME node_q/gpu_1 share a host with other users\' jobs).')
     advertise_host: str | None = Field(default=None, description="Host clients should use (e.g. the docker0 address).")
     gpus: str | None = Field(default=None, description="CUDA_VISIBLE_DEVICES for the server.")
     tensor_parallel: int = 1
@@ -86,17 +89,25 @@ class ServeProfile(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict, description="Extra server flags, kebab or snake case; bool True = flag.")
     env: dict[str, str] = Field(default_factory=dict)
     binds: list[str] = Field(default_factory=list, description="Apptainer -B mounts.")
+    scratch_dir: str | None = Field(default=None, description="Apptainer launcher: node-local directory whose home/ and tmp/ become the container's /root and /tmp (torch/triton/vLLM caches); default <state dir>/scratch.")
     ready_timeout_sec: int = 900
     install: InstallSpec = Field(default_factory=InstallSpec)
 
     @property
-    def base_url(self) -> str:
-        return f"http://{self.advertise_host or self.host}:{self.port}/v1"
+    def auto_port(self) -> bool:
+        return self.port == "auto" or self.port == 0
 
     @property
-    def local_url(self) -> str:
+    def base_url(self) -> str:
+        """Display form; the effective URL (after ``port: auto`` is resolved) is ``ServeState.base_url()``."""
+        return self.base_url_for(0).replace(":0/", ":auto/") if self.auto_port else self.base_url_for(int(self.port))
+
+    def base_url_for(self, port: int) -> str:
+        return f"http://{self.advertise_host or self.host}:{port}/v1"
+
+    def local_url_for(self, port: int) -> str:
         host = "127.0.0.1" if self.host in {"0.0.0.0", "::"} else self.host
-        return f"http://{host}:{self.port}"
+        return f"http://{host}:{port}"
 
 
 def load_profile(path_or_name: str | Path, profiles_dir: Path) -> ServeProfile:
@@ -144,6 +155,25 @@ class ServeState:
     @property
     def config_file(self) -> Path:
         return self.dir / "server.yaml"
+
+    @property
+    def port_file(self) -> Path:
+        return self.dir / "port"
+
+    def port(self) -> int:
+        """Effective port: the one chosen at start for ``port: auto``, else the profile's."""
+        if self.profile.auto_port:
+            try:
+                return int(self.port_file.read_text().strip())
+            except (OSError, ValueError):
+                return 0
+        return int(self.profile.port)
+
+    def local_url(self) -> str:
+        return self.profile.local_url_for(self.port())
+
+    def base_url(self) -> str:
+        return self.profile.base_url_for(self.port())
 
     def api_key(self) -> str:
         if self.key_file.exists():
@@ -212,7 +242,7 @@ def build_command(profile: ServeProfile, state: ServeState, api_key: str) -> tup
     if profile.backend == "sglang":
         cfg: dict[str, Any] = {
             "model-path": profile.model_path, "served-model-name": profile.served_model_name,
-            "host": profile.host, "port": profile.port, "api-key": api_key, "tp": profile.tensor_parallel,
+            "host": profile.host, "port": state.port(), "api-key": api_key, "tp": profile.tensor_parallel,
         }
         if profile.revision:
             cfg["revision"] = profile.revision
@@ -225,7 +255,7 @@ def build_command(profile: ServeProfile, state: ServeState, api_key: str) -> tup
     else:
         env["VLLM_API_KEY"] = api_key
         inner = ["-m", "vllm.entrypoints.openai.api_server", "--model", profile.model_path,
-                 "--served-model-name", profile.served_model_name, "--host", profile.host, "--port", str(profile.port),
+                 "--served-model-name", profile.served_model_name, "--host", profile.host, "--port", str(state.port()),
                  "--tensor-parallel-size", str(profile.tensor_parallel)]
         if profile.revision:
             inner += ["--revision", profile.revision]
@@ -238,13 +268,19 @@ def build_command(profile: ServeProfile, state: ServeState, api_key: str) -> tup
         return [python, *inner], env
     if not profile.sif:
         raise ValueError("apptainer launcher needs 'sif'")
-    cmd = ["apptainer", "exec", "--nv", "--containall", "--no-home", "-B", f"{state.dir}:{state.dir}"]
+    # HPC notes (TSUBAME 4.0): the session tmpfs is capped at 64 MiB, so the server gets a real
+    # scratch directory as /root and /tmp instead of --containall/--writable-tmpfs; the host /dev
+    # (incl. /dev/shm for tensor parallel) stays bound; settings and the API key travel through
+    # APPTAINERENV_* so they never show up in `ps`.
+    scratch = Path(profile.scratch_dir) if profile.scratch_dir else state.dir / "scratch"
+    for sub in ("home", "tmp"):
+        (scratch / sub).mkdir(parents=True, exist_ok=True)
+    cmd = ["apptainer", "exec", "--nv", "--home", f"{scratch / 'home'}:/root",
+           "-B", f"{scratch / 'tmp'}:/tmp", "-B", f"{scratch / 'tmp'}:/var/tmp", "-B", f"{state.dir}:{state.dir}"]
     for b in profile.binds:
         cmd += ["-B", b]
-    for k, v in env.items():
-        cmd += ["--env", f"{k}={v}"]
     cmd += [profile.sif, "python3", *inner]
-    return cmd, {}
+    return cmd, {f"APPTAINERENV_{k}": v for k, v in env.items()}
 
 
 def default_venv(profile: ServeProfile) -> Path:
@@ -275,6 +311,22 @@ def install(profile: ServeProfile, repo_root: Path, *, force: bool = False) -> P
     return py
 
 
+def port_in_use(host: str, port: int) -> bool:
+    """True when something already accepts connections on host:port (another user's server, a stale one of ours)."""
+    try:
+        with socket.create_connection(("127.0.0.1" if host in {"0.0.0.0", "::"} else host, port), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
+def pick_free_port(host: str) -> int:
+    bind_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((bind_host, 0))
+        return int(s.getsockname()[1])
+
+
 def gpu_free_mib(gpu: str | None = None) -> list[int] | None:
     cmd = ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"]
     if gpu:
@@ -296,11 +348,16 @@ def preflight(profile: ServeProfile) -> list[str]:
         python = profile.python or str(default_venv(profile) / "bin" / "python")
         if not Path(python).exists():
             problems.append(f"serving interpreter missing: {python} (run `yuka serve install`)")
-    elif profile.sif and not profile.sif.startswith(("docker://", "oras://")) and not Path(profile.sif).exists():
-        problems.append(f"SIF missing: {profile.sif}")
+    else:
+        if shutil.which("apptainer") is None:
+            problems.append("apptainer not on PATH")
+        if profile.sif and not profile.sif.startswith(("docker://", "oras://")) and not Path(profile.sif).exists():
+            problems.append(f"SIF missing: {profile.sif}")
     if not profile.model_path.startswith(("hf://",)) and "/" in profile.model_path and Path(profile.model_path).is_absolute():
         if not Path(profile.model_path).exists():
             problems.append(f"model path missing: {profile.model_path}")
+    if not profile.auto_port and port_in_use(profile.host, int(profile.port)):
+        problems.append(f"port {profile.port} on {profile.host} is already in use (another job's server? use port: auto on shared nodes)")
     if profile.min_free_mib:
         free = gpu_free_mib(profile.gpus)
         if free is None:
@@ -319,6 +376,8 @@ def start(profile: ServeProfile, state: ServeState, *, wait: bool, skip_prefligh
         if problems:
             raise RuntimeError("preflight failed:\n  - " + "\n  - ".join(problems))
     key = state.api_key()
+    if profile.auto_port:
+        state.port_file.write_text(str(pick_free_port(profile.host)))
     argv, extra_env = build_command(profile, state, key)
     env = {**os.environ, **extra_env}
     log = open(state.log_file, "ab")
@@ -353,22 +412,27 @@ def ready(profile: ServeProfile, state: ServeState) -> dict[str, Any]:
             tail = logs(state, 40)
             state.pid_file.unlink(missing_ok=True)
             raise RuntimeError(f"server process exited; last log lines:\n{tail}")
-        code, _ = _get(f"{profile.local_url}/health")
+        code, _ = _get(f"{state.local_url()}/health")
         if code == 200:
-            code2, body = _get(f"{profile.local_url}/v1/models", key)
+            code2, body = _get(f"{state.local_url()}/v1/models", key)
             if code2 == 200:
                 models = [m.get("id") for m in json.loads(body).get("data", [])] if body.startswith("{") else []
+                if profile.served_model_name not in models:
+                    # Seen on TSUBAME node_q (2026-10-29): port 8000 belonged to another user's vLLM on the
+                    # shared node; our server died on bind while the foreign one answered the health check.
+                    raise RuntimeError(f"{state.local_url()} is served by a foreign process (models {models}); "
+                                       f"expected {profile.served_model_name}. Use port: auto or another port.")
                 info = _endpoint(profile, state, models=models)
                 state.endpoint_file.write_text(json.dumps(info, indent=2))
                 return {"status": "ready", **info}
             if code2 in (401, 403):
-                raise RuntimeError("server rejects Yuka's API key; stale state dir? stop, delete api_key, restart")
+                raise RuntimeError("server rejects Yuka's API key: stale state dir or a foreign server on this port")
         time.sleep(5)
     raise TimeoutError(f"server not ready after {profile.ready_timeout_sec}s; see {state.log_file}")
 
 
 def _endpoint(profile: ServeProfile, state: ServeState, models: list[str] | None = None) -> dict[str, Any]:
-    return {"base_url": profile.base_url, "local_url": profile.local_url + "/v1", "served_model_name": profile.served_model_name,
+    return {"base_url": state.base_url(), "local_url": state.local_url() + "/v1", "served_model_name": profile.served_model_name,
             "harbor_model": f"openai/{profile.served_model_name}", "api_key_file": str(state.key_file),
             "pid": state.pid(), "models": models or []}
 
@@ -376,7 +440,7 @@ def _endpoint(profile: ServeProfile, state: ServeState, models: list[str] | None
 def status(profile: ServeProfile, state: ServeState) -> dict[str, Any]:
     info: dict[str, Any] = {"profile": profile.name, "running": state.running(), "pid": state.pid(), "state_dir": str(state.dir)}
     if state.running():
-        code, _ = _get(f"{profile.local_url}/health")
+        code, _ = _get(f"{state.local_url()}/health")
         info["healthy"] = code == 200
         info.update(_endpoint(profile, state))
     return info
@@ -404,12 +468,13 @@ def stop(state: ServeState, *, timeout: float = 60.0) -> str:
         result = "stopped"
     state.pid_file.unlink(missing_ok=True)
     state.endpoint_file.unlink(missing_ok=True)
+    state.port_file.unlink(missing_ok=True)
     return result
 
 
 def env_exports(profile: ServeProfile, state: ServeState) -> str:
     key = state.api_key()
-    lines = [f"export YUKA_BASE_URL={shlex.quote(profile.base_url)}", f"export YUKA_API_KEY={shlex.quote(key)}",
+    lines = [f"export YUKA_BASE_URL={shlex.quote(state.base_url())}", f"export YUKA_API_KEY={shlex.quote(key)}",
              f"export OPENAI_API_KEY={shlex.quote(key)}", f"export YUKA_MODEL={shlex.quote('openai/' + profile.served_model_name)}"]
     return "\n".join(lines) + "\n"
 

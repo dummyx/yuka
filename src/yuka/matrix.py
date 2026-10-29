@@ -22,7 +22,7 @@ MODELLESS_AGENTS = {"oracle", "nop"}
 class ModelSpec(BaseModel):
     """A model as seen by Harbor agents.
 
-    ``name`` is the Harbor/LiteLLM model string, e.g. ``openai/Qwen3-Coder-30B-A3B`` for an
+    ``name`` is the Harbor/LiteLLM model string, e.g. ``openai/Qwen/Qwen3.8-27B-FP8`` for an
     OpenAI-compatible vLLM/SGLang server. ``base_url`` and ``api_key_env`` are forwarded to
     the agent's model-connection override. ``model_info`` feeds LiteLLM's registry for
     agents that need context-window metadata for self-hosted models (terminus-2,
@@ -202,7 +202,7 @@ def expand(spec: ExperimentSpec, repo_root: Path) -> list[JobCell]:
 def load_experiment(path: Path) -> ExperimentSpec:
     """Load an experiment; ``${VAR}``/``${VAR:-default}`` in model fields come from the
     environment, so ``eval "$(yuka serve env -p <profile>)"`` wires a Yuka-served endpoint in."""
-    data = read_yaml(path) or {}
+    data = expand_env(read_yaml(path) or {})  # ${VAR:-default} anywhere: paths, jobs_dir, env kwargs
     data.setdefault("name", Path(path).stem)
     for model in data.get("models") or []:
         for key in ("name", "base_url", "label"):
