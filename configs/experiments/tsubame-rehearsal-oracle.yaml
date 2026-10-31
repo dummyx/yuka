@@ -1,0 +1,25 @@
+# CPU-only rehearsal, part 1 (no model, no GPU): the oracle applies the reference solutions to
+# every chain step under Harbor's singularity backend, five attempts per task, so the run performs
+# ~60 upload rounds after artifact downloads — enough to surface the fakeroot/XFS inode-reuse
+# failure that two fast trials missed on 2026-10-29 (13/60 rounds fail on XFS, 0/60 on Lustre).
+# Every step must score 1; any step without a reward or with an exception fails the rehearsal.
+# Run by scripts/tsubame/job_rehearsal.sh (cpu_4), or on prg with environment.type docker.
+name: tsubame-rehearsal-oracle
+description: Oracle on dev + chain tasks under the singularity backend, 5 attempts (staging/fakeroot/multi-step check).
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-5}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+environment:
+  type: ${SANDBOX_TYPE:-singularity}
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/chains
+agents:
+  - name: oracle
+strategies: [vanilla]

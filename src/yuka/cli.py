@@ -280,11 +280,25 @@ def serve_start(profile: str = typer.Option(..., "--profile", "-p"), wait: bool 
 
 @serve_app.command("ready")
 def serve_ready(profile: str = typer.Option(..., "--profile", "-p")) -> None:
-    """Block until the running server answers /health and /v1/models."""
+    """Block until the running server answers /health and /v1/models and passes the probe."""
     from .serving import ready
 
     prof, state = _serve_ctx(profile)
     rprint(json.dumps(ready(prof, state), indent=2))
+
+
+@serve_app.command("probe")
+def serve_probe(profile: str = typer.Option(..., "--profile", "-p"),
+                mode: str = typer.Option(None, help='"tools" (default from profile), "chat" or "none".')) -> None:
+    """Send one agent-shaped chat completion (dummy tool, tool_choice auto) to the running server; exit 1 if it is rejected."""
+    from .serving import probe
+
+    prof, state = _serve_ctx(profile)
+    try:
+        rprint(json.dumps(probe(prof, state, mode), indent=2))
+    except (RuntimeError, TimeoutError) as exc:
+        rprint(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
 
 
 @serve_app.command("status")

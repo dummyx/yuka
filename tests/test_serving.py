@@ -134,3 +134,90 @@ def test_auto_port_and_foreign_server_detection(tmp_path, monkeypatch):
         assert S.port_in_use("127.0.0.1", srv.server_port)
     finally:
         srv.shutdown()
+
+
+def _fake_server(models, on_chat):
+    """OpenAI-shaped fake: GET /health, GET /v1/models, POST /v1/chat/completions -> on_chat(payload, headers)."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    seen: list[dict] = []
+
+    class H(BaseHTTPRequestHandler):
+        def _send(self, code, obj):
+            body = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            self._send(200, {} if self.path == "/health" else {"data": [{"id": m} for m in models]})
+
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append({"path": self.path, "payload": payload, "auth": self.headers.get("Authorization")})
+            self._send(*on_chat(payload))
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, seen
+
+
+def _tsubame_state(tmp_path, monkeypatch, port):
+    for k, v in {"SIF_DIR": "/gs/sif", "HF_HOME": "/gs/hf", "MODELS_DIR": "/gs/models", "VLLM_MODEL": "/gs/models/m",
+                 "VLLM_SERVED_NAME": "Qwen/Qwen3.8-27B-FP8", "VLLM_PORT": "auto", "YUKA_SERVE_SCRATCH": str(tmp_path / "s")}.items():
+        monkeypatch.setenv(k, v)
+    prof = S.load_profile("tsubame-vllm", PROFILES)
+    prof.probe_timeout_sec = 10
+    state = S.ServeState(prof, root=tmp_path)
+    state.port_file.write_text(str(port))
+    monkeypatch.setattr(S.ServeState, "running", lambda self: True)
+    return prof, state
+
+
+def test_ready_fails_when_server_rejects_tool_calls(tmp_path, monkeypatch):
+    # The TSUBAME 2026-10-29 failure: health + identity fine, every agent step 400.
+    vllm_400 = {"error": {"message": '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set',
+                          "type": "BadRequestError", "code": 400}}
+    srv, seen = _fake_server(["Qwen/Qwen3.8-27B-FP8"], lambda payload: (400, vllm_400))
+    prof, state = _tsubame_state(tmp_path, monkeypatch, srv.server_port)
+    try:
+        with pytest.raises(RuntimeError, match="HTTP 400 to the tool calling probe: .*enable-auto-tool-choice"):
+            S.ready(prof, state)
+    finally:
+        srv.shutdown()
+    assert not state.endpoint_file.exists(), "a rejected probe must not publish the endpoint"
+    req = seen[0]
+    assert req["path"] == "/v1/chat/completions" and req["auth"] == f"Bearer {state.api_key()}"
+    assert req["payload"]["tool_choice"] == "auto" and req["payload"]["tools"][0]["function"]["name"] == "yuka_probe"
+    assert req["payload"]["model"] == "Qwen/Qwen3.8-27B-FP8" and req["payload"]["max_tokens"] <= 64
+
+
+def test_ready_records_probe_and_can_skip_it(tmp_path, monkeypatch):
+    import json
+
+    answer = {"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "yuka_probe", "arguments": '{"text": "ok"}'}}]}}]}
+    srv, seen = _fake_server(["Qwen/Qwen3.8-27B-FP8"], lambda payload: (200, answer))
+    prof, state = _tsubame_state(tmp_path, monkeypatch, srv.server_port)
+    try:
+        info = S.ready(prof, state)
+        assert info["status"] == "ready" and info["probe"]["mode"] == "tools" and info["probe"]["tool_calls"] == 1
+        assert json.loads(state.endpoint_file.read_text())["probe"]["finish_reason"] == "tool_calls"
+        assert S.probe(prof, state, "chat")["mode"] == "chat" and "tools" not in seen[-1]["payload"]
+        prof.probe = "none"
+        assert S.probe(prof, state) == {"mode": "none"} and len(seen) == 2
+    finally:
+        srv.shutdown()
+
+
+def test_probe_times_out_without_a_server(tmp_path, monkeypatch):
+    prof, state = _tsubame_state(tmp_path, monkeypatch, S.pick_free_port("127.0.0.1"))
+    prof.probe_timeout_sec = 1
+    with pytest.raises(TimeoutError, match="probe"):
+        S.probe(prof, state)

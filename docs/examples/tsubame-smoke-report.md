@@ -84,8 +84,46 @@ chain step, limit 60 for mini-swe-agent):
    steps of 6 of 16 chain trials. Reproduced on the login node (13/60 rounds on XFS, 0/60 on
    Lustre, 0/40 on tmpfs); Harbor now gets `TMPDIR` on Lustre (`/dev/shm` is `noexec` on compute
    nodes and Harbor execs its bootstrap script from the staging dir).
+4. **(Found in the repeat pass, 2026-10-30) one `exec` capped at 600 s.** Harbor's singularity
+   backend times a single exec out after 600 s unless the agent passes `timeout_sec`;
+   mini-swe-agent is one long exec, so steps over 10 min were cut off and reported as a
+   1800 s agent timeout. In this pass that truncated 3 of 21 mini-swe-agent chain steps
+   (27B: `ratelimit/keyed`, `txnledger/persistence`; Flash-Next: `ratelimit/hardening`), so
+   the 27B·mini-swe-agent ratelimit miss above is partly truncation, not only the
+   `test_cost_validation` spec miss. Terminus-2 was never affected. Fixed in the wrapper
+   (`exec_timeout_sec`), see `docs/tsubame.md`; the repeat pass below has the corrected numbers.
 
 Cost: 9.0 group points in total since setup (staging, checks, four passes of model jobs,
 including the two passes invalidated by 1–2 above); a valid pass of this matrix is ≈2 points
 (three node_q bundles of 15–31 min plus one node_f bundle of ≈50 min, a third of it the
 Flash-Next download). Invalid results were kept under `$JOBS_DIR/invalid/` for reference.
+
+
+## Repeat pass (2026-10-30/31): three attempts per cell, node_q models only
+
+Same cells and tasks, `configs/experiments/tsubame-rep.yaml`, `n_attempts: 3`; Flash-Next
+parked (its 186 GB cannot be cached without group disk). Valid after the exec-cap fix and a
+rerun of the two truncated mini-swe-agent cells: 54 trials, no exception, no staging failure,
+every step rewarded, every `hello-yuka` 1. Steps passed over three attempts
+(ratelimit bucket/hardening/keyed, txnledger core/currency/persistence) and chain reward mean ± sd:
+
+| cell | ratelimit | txnledger | ratelimit reward | txnledger reward | tokens/step | agent s/step |
+|---|---|---|---|---|---|---|
+| Terminus-2 · Qwen3.8-27B-FP8 | 3/3 2/3 3/3 | 3/3 3/3 3/3 | 0.89 ± 0.19 | 1.00 ± 0 | 146 k | 594 |
+| mini-swe-agent · Qwen3.8-27B-FP8 | 2/3 2/3 2/3 | 3/3 3/3 3/3 | 0.67 ± 0.58 | 1.00 ± 0 | 449 k | 430 |
+| mini-swe-agent · Qwen3.5-9B | 2/3 0/3 0/3 | 2/3 0/3 0/3 | 0.22 ± 0.19 | 0.22 ± 0.19 | 1160 k | 323 |
+| Terminus-2 · Qwen3.5-9B | 0/3 0/3 0/3 | 2/3 0/3 0/3 | 0.00 | 0.22 ± 0.19 | 677 k | 321 |
+| mini-swe-agent · Qwen3.5-4B | 1/3 0/3 0/3 | 1/3 0/3 0/3 | 0.11 ± 0.19 | 0.11 ± 0.19 | 1094 k | 237 |
+| Terminus-2 · Qwen3.5-4B | 0/3 0/3 0/3 | 2/3 0/3 0/3 | 0.00 | 0.22 ± 0.19 | 1222 k | 341 |
+
+* With three attempts the 27B is a solid solver of both chains under both scaffolds; the first
+  pass's 0 on ratelimit for mini-swe-agent·27B was the low draw of {0, 1, 1} and partly a
+  truncated step. Terminus-2 gets there with a third of the tokens per step.
+* The small models are not near misses: they pass a chain's *first* step in 1–2 of 3 attempts
+  and a later step never, with either scaffold. Their mean step pass fraction (0.70–0.85) hides
+  that the failures sit on the same validation edge cases every time (`test_cost_validation`,
+  `test_lru_eviction`, `test_window_cost_and_time_until`, currency rounding/atomicity).
+* mini-swe-agent·27B steps run 430 s on average and up to 724 s, so without the exec-cap fix
+  the cell is not measurable on this backend; Terminus-2·27B steps run up to 1682 s.
+* Per-cell reports with the new `reward sd` and `trials w/ exceptions` columns:
+  `$JOBS_DIR/analysis/tsubame-rep__*/report.md` (local copies under `analysis/tsubame-rep/`).

@@ -16,7 +16,7 @@ from .serving import expand as expand_env
 from .strategies import Strategy, find_strategy
 from .util import deep_merge, read_yaml, slugify, write_json, write_yaml
 
-MODELLESS_AGENTS = {"oracle", "nop"}
+MODELLESS_AGENTS = {"oracle", "nop", "slow-exec"}   # slow-exec: yuka.harbor.agents:SlowExecAgent (rehearsal)
 
 
 class ModelSpec(BaseModel):

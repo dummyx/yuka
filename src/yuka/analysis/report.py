@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from .stats import mean
+from .stats import mean, std
 
 
 def _fmt(v: Any, nd: int = 3) -> str:
@@ -32,11 +32,13 @@ def cell_summary(trial_rows: list[dict[str, Any]], step_rows: list[dict[str, Any
     rows = []
     for key, rs in sorted(groups.items()):
         rewards = [r["reward"] if r["reward"] is not None else 0.0 for r in rs]
-        errors = sum(1 for r in rs if r["exception"])
+        errors = sum(1 for r in rs if r["exception"] or r.get("n_step_exceptions"))
         toks = [r.get("total_tokens") for r in rs]
         secs = [r.get("agent_seconds") for r in rs]
-        rows.append([*key, len(rs), mean(rewards), sum(1 for x in rewards if x >= 1.0) / len(rs), errors, mean(toks), mean(secs)])
-    return table(["experiment", "agent", "model", "strategy", "kind", "n", "mean reward", "pass rate", "errors", "mean tokens", "mean agent s"], rows)
+        # reward sd across the cell's trials (attempts × tasks): None for n < 2; with n_attempts > 1 it separates
+        # model ability from run-to-run noise, which one trial per cell cannot.
+        rows.append([*key, len(rs), mean(rewards), std(rewards), sum(1 for x in rewards if x >= 1.0) / len(rs), errors, mean(toks), mean(secs)])
+    return table(["experiment", "agent", "model", "strategy", "kind", "n", "mean reward", "reward sd", "pass rate", "trials w/ exceptions", "mean tokens", "mean agent s"], rows)
 
 
 def step_quality_summary(step_rows: list[dict[str, Any]]) -> str:

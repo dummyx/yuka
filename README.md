@@ -39,7 +39,7 @@ uv run harbor run -c configs/harbor/generated/prg-oracle/prg-oracle__oracle__non
 
 # 2. agents on Yuka's own model server (SGLang here; vLLM/Apptainer profiles exist for HPC).
 #    On prg the experiments add a host-network compose overlay because ufw blocks container->host traffic.
-uv run yuka serve start -p prg-rtx5090-sglang          # pinned SGLang venv, generated API key, waits for /health
+uv run yuka serve start -p prg-rtx5090-sglang          # pinned SGLang venv, generated API key, waits for /health + a tool-call probe
 eval "$(uv run yuka serve env -p prg-rtx5090-sglang)"  # YUKA_BASE_URL / YUKA_API_KEY / YUKA_MODEL
 uv run yuka matrix configs/experiments/prg-sglang.yaml
 for c in configs/harbor/generated/prg-sglang/*.yaml; do uv run harbor run -c "$c" -y; done
@@ -78,8 +78,10 @@ Verified:
 * reference solutions pass their hidden suites and fail without them (local simulation, `tests/`);
 * `prg` (Docker): oracle on dev + chains → `yuka handoff compile` (4 derived tasks from the human
   baseline) → oracle on the derived tasks → `yuka analyze` report (`docs/examples/`);
-* TSUBAME 4.0 (Harbor `singularity` backend): oracle passes on both chains inside Apptainer
-  sandboxes, and the first real-model matrix (below) ran end to end inside qsub allocations;
+* TSUBAME 4.0 (Harbor `singularity` backend): a CPU rehearsal (`scripts/tsubame/job_rehearsal.sh`:
+  oracle on both chains × 5 attempts, a 660 s exec, sandbox/filesystem checks) gates every GPU
+  run; the first real-model matrix and a three-attempt repeat pass (below) ran inside qsub
+  allocations;
 * every generated model config (`mini-swe-agent`, `terminus-2` on an OpenAI-compatible server)
   passes `harbor run --dry-run`.
 
@@ -96,7 +98,11 @@ verified. Both Qwen3.8 models solve both chains with Terminus-2 (Flash-Next also
 mini-swe-agent); the 9B/4B are near misses on validation edge cases, and the strongest cell
 spends 10× the tokens of an equally successful one. Getting valid numbers took three fixes
 (shared-node port collision, vLLM tool calling for mini-swe-agent, Harbor staging on XFS under
-fakeroot), all in the repo and documented in `docs/tsubame.md`.
+fakeroot), all in the repo and documented in `docs/tsubame.md`. A repeat pass with three attempts per cell (2026-10-30/31, `tsubame-rep.yaml`,
+node_q models only) confirms the 27B as a solver of both chains under both scaffolds
+(Terminus-2 with a third of the tokens) and shows the 9B/4B passing only a chain's first step,
+in 1–2 of 3 attempts. Getting there cost five cluster-specific lessons, each now a guard in the
+code (free port + identity check, tool-call probe, Lustre staging, exec budget, CPU rehearsal).
 
 Pilot 1 on `prg` (2026-10-28, `scripts/prg/pilot.sh`: 2 agents × {vanilla, plan-first} on both
 chains, then hand-off compile and successor runs) completed end to end, 24 trials / 48 steps

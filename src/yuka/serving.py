@@ -9,8 +9,10 @@ never depends on somebody else's endpoint or credentials:
   ``serving/``) or **apptainer** (``apptainer exec --nv <sif>`` inside an HPC allocation)
 * a random API key is generated per profile and kept in a 0600 file; it never appears in
   argv (SGLang reads a config file, vLLM reads ``VLLM_API_KEY``)
-* ``start --wait`` blocks until ``/health`` and an authenticated ``/v1/models`` answer and
-  writes ``endpoint.json``; ``env`` prints ``export YUKA_BASE_URL=... YUKA_API_KEY=...`` for
+* ``start --wait`` blocks until ``/health`` and an authenticated ``/v1/models`` answer, then
+  sends one **probe** chat completion with a dummy tool and ``tool_choice: auto`` (what
+  mini-swe-agent sends on every step) and fails if the server rejects it, so a misconfigured
+  server kills the job before any cell spends GPU time; it writes ``endpoint.json``; ``env`` prints ``export YUKA_BASE_URL=... YUKA_API_KEY=...`` for
   the experiment matrix (``base_url: ${YUKA_BASE_URL}``)
 
 State lives under ``$YUKA_SERVE_DIR`` (default ``~/.yuka/serve/<profile>``):
@@ -91,6 +93,11 @@ class ServeProfile(BaseModel):
     binds: list[str] = Field(default_factory=list, description="Apptainer -B mounts.")
     scratch_dir: str | None = Field(default=None, description="Apptainer launcher: node-local directory whose home/ and tmp/ become the container's /root and /tmp (torch/triton/vLLM caches); default <state dir>/scratch.")
     ready_timeout_sec: int = 900
+    probe: Literal["tools", "chat", "none"] = Field(default="tools", description=(
+        'Request sent after the server is up: "tools" = chat completion with a dummy tool and tool_choice auto '
+        '(required by mini-swe-agent 2.x; vLLM answers 400 without --enable-auto-tool-choice/--tool-call-parser), '
+        '"chat" = plain chat completion, "none" = skip.'))
+    probe_timeout_sec: int = Field(default=180, description="Budget for the probe (first request may be slow).")
     install: InstallSpec = Field(default_factory=InstallSpec)
 
     @property
@@ -404,6 +411,82 @@ def _get(url: str, key: str | None = None, timeout: float = 5.0) -> tuple[int, s
         return 0, ""
 
 
+def _post_json(url: str, payload: dict[str, Any], key: str | None = None, timeout: float = 60.0) -> tuple[int, str]:
+    """POST JSON; returns (status, body). status 0 = no HTTP answer (connection refused/timeout)."""
+    headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})}
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read().decode(errors="replace")[:4000]
+    except urllib.error.HTTPError as exc:
+        try:
+            body = exc.read().decode(errors="replace")[:4000]
+        except OSError:
+            body = ""
+        return exc.code, body
+    except (urllib.error.URLError, OSError, TimeoutError):
+        return 0, ""
+
+
+PROBE_TOOL = {"type": "function", "function": {
+    "name": "yuka_probe", "description": "Health probe; call it with text='ok'.",
+    "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}}
+
+
+def probe_request(profile: ServeProfile, mode: str) -> dict[str, Any]:
+    """The request body of the readiness probe (what the agents will send, minus the real task)."""
+    body: dict[str, Any] = {"model": profile.served_model_name, "max_tokens": 64, "temperature": 0,
+                            "messages": [{"role": "user", "content": "Reply with the single word ok."}]}
+    if mode == "tools":
+        body["tools"] = [PROBE_TOOL]
+        body["tool_choice"] = "auto"
+    return body
+
+
+def _error_message(body: str) -> str:
+    try:
+        err = json.loads(body).get("error", body)
+        return err.get("message", str(err)) if isinstance(err, dict) else str(err)
+    except (json.JSONDecodeError, AttributeError):
+        return body.strip()[:300]
+
+
+def probe(profile: ServeProfile, state: ServeState, mode: str | None = None) -> dict[str, Any]:
+    """Send one chat completion shaped like an agent request and fail on anything but a normal answer.
+
+    This catches server configurations that pass /health and /v1/models but reject what the scaffolds
+    send: on TSUBAME (2026-10-29) a vLLM profile without ``--enable-auto-tool-choice`` answered 400 to
+    mini-swe-agent's first step in every cell, and the whole pass scored 0 while looking healthy.
+    Connection errors and timeouts are retried until ``probe_timeout_sec``; HTTP errors fail at once.
+    """
+    mode = mode or profile.probe
+    if mode == "none":
+        return {"mode": "none"}
+    key = state.api_key()
+    url = f"{state.local_url()}/v1/chat/completions"
+    payload = probe_request(profile, mode)
+    deadline = time.time() + profile.probe_timeout_sec
+    t0 = time.time()
+    while True:
+        code, body = _post_json(url, payload, key, timeout=max(5.0, deadline - time.time()))
+        if code == 200:
+            try:
+                msg = json.loads(body)["choices"][0]
+            except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+                raise RuntimeError(f"probe ({mode}) got HTTP 200 but no choices in the answer: {body[:300]}")
+            calls = (msg.get("message") or {}).get("tool_calls") or []
+            return {"mode": mode, "finish_reason": msg.get("finish_reason"), "tool_calls": len(calls),
+                    "latency_s": round(time.time() - t0, 1)}
+        if code != 0:
+            what = "tool calling" if mode == "tools" else "chat completions"
+            raise RuntimeError(f"server answered HTTP {code} to the {what} probe: {_error_message(body)}\n"
+                               f"Every agent step would fail the same way; fix the serving profile "
+                               f"(vLLM: enable-auto-tool-choice + tool-call-parser) before spending GPU time.")
+        if time.time() >= deadline:
+            raise TimeoutError(f"probe ({mode}) got no answer within {profile.probe_timeout_sec}s; see {state.log_file}")
+        time.sleep(5)
+
+
 def ready(profile: ServeProfile, state: ServeState) -> dict[str, Any]:
     key = state.api_key()
     deadline = time.time() + profile.ready_timeout_sec
@@ -423,6 +506,7 @@ def ready(profile: ServeProfile, state: ServeState) -> dict[str, Any]:
                     raise RuntimeError(f"{state.local_url()} is served by a foreign process (models {models}); "
                                        f"expected {profile.served_model_name}. Use port: auto or another port.")
                 info = _endpoint(profile, state, models=models)
+                info["probe"] = probe(profile, state)
                 state.endpoint_file.write_text(json.dumps(info, indent=2))
                 return {"status": "ready", **info}
             if code2 in (401, 403):

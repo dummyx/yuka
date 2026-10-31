@@ -1,0 +1,38 @@
+# Repeat-trial pass on TSUBAME 4.0 (2026-10-30): the same cells as tsubame-smoke.yaml but three
+# attempts per task, so each cell gets a mean and a spread instead of one sample. Separate
+# experiment name so the first pass (one trial per cell) stays untouched as an extra sample.
+#   uv run yuka matrix configs/experiments/tsubame-rep.yaml --out configs/harbor/generated/tsubame-rep-$m
+#   uv run yuka tsubame plan configs/harbor/generated/tsubame-rep-$m/manifest.json --out build/qsub/tsubame-rep \
+#       --model-env configs/tsubame/models/$m.env --walltime 03:00:00 --n-concurrent 4
+# ${VAR} values come from configs/tsubame.env + the model env (sourced by the job script before `yuka matrix`).
+name: tsubame-rep
+description: TSUBAME repeat-trial pass (3 attempts per task) - mini-swe-agent + terminus-2, vanilla, vLLM served in-allocation; node_q models only (Flash-Next parked until the group has disk).
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-3}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}   # keep bind-paths (/etc/hosts etc.); Harbor's default also drops them
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/chains
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 0.0}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix   # skips the in-sandbox install (pre-baked in yuka-base:0.2)
+    kwargs: {version: "2.4.6", cost_limit: "0", config: {agent: {step_limit: 60}}}
+  - name: terminus-2
+    label: terminus2
+strategies: [vanilla]

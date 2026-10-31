@@ -32,8 +32,13 @@ has a counterpart in `scripts/tsubame/` or `configs/tsubame.env.example`.
 ### Storage
 
 * Home + work share **125 GiB** (Lustre SSD); group disk is bought monthly (`/gs/bs` HDD in
-  1 TB units, `/gs/fs` SSD in 100 GB units); exceeding a group quota revokes all access,
-  including delete, at month start. Lustre is hostile to many small files: Harbor job dirs
+  1 TB units at 0.5 pt/TB/month, `/gs/fs` SSD in 100 GB units at 0.2 pt/100 GB/month, fare
+  overview 2026-10-30), only by the **group manager** in the portal (Manage your group →
+  Detailed Display → group disk setting → Resize); an increase applies from the current month
+  and is charged to fiscal-year end, a decrease is refunded from the next month, and 1 TB
+  brings 2 M inodes. Exceeding a group quota revokes all access, including delete, at month
+  start. Until the group buys disk, Qwen3.8-Flash-Next (186 GB) cannot be cached and is
+  parked: each of its jobs would re-download the weights for 0.3–0.5 pt of node_f. Lustre is hostile to many small files: Harbor job dirs
   go on home for now and should be tarred before archiving; Apptainer caches and the vLLM
   scratch (`/root`, `/tmp` inside the container) live on `$T4TMPDIR`.
 * With no group disk yet, `configs/tsubame.env` points `YUKA_GS` at `$HOME/yuka-gs`
@@ -52,7 +57,7 @@ has a counterpart in `scripts/tsubame/` or `configs/tsubame.env.example`.
   server container gets real scratch directories bound as `/root` and `/tmp` instead.
 * Default bind paths are only `/etc/localtime` and `/etc/hosts`; Harbor suppresses even those
   (`--no-mount bind-paths`). The jobs pass `singularity_no_mount=home,tmp` and
-  `job_oracle_chains.sh` checks DNS inside the sandbox both ways.
+  `job_rehearsal.sh` checks DNS inside the sandbox both ways.
 * Login nodes cannot build SIFs (`mksquashfs` needs more threads than the 150-process cap);
   `job_build_sifs.sh` converts tarballs and pulls `vllm/vllm-openai:${VLLM_IMAGE_TAG}` on `cpu_16`.
 * **Shared nodes share `localhost`.** `node_q`, `node_o`, `gpu_1`, `gpu_h` and `cpu_*` jobs are
@@ -68,9 +73,27 @@ has a counterpart in `scripts/tsubame/` or `configs/tsubame.env.example`.
   dies at step 1 of every trial. The 2026-10-29 first pass lost all four mswea cells this way
   while Terminus-2 (plain text) was fine. `tsubame-vllm` now sets `enable-auto-tool-choice`
   and `tool-call-parser: qwen3_coder` (the parser the Qwen3.5 cards and the Qwen3.8 cookbook
-  prescribe; `VLLM_TOOL_PARSER` overrides it). A cheap guard: the first thing to read in a
-  finished job is the mswea `hello-yuka` reward, which must be 1 for every model.
-* **Harbor's staging directory must be on tmpfs.** With no `/etc/subuid` entry, Apptainer runs
+  prescribe; `VLLM_TOOL_PARSER` overrides it). Since 2026-10-30 `yuka serve start --wait`
+  also sends a **probe** once the server is up: one chat completion with a dummy tool and
+  `tool_choice: auto`, i.e. the shape of a mini-swe-agent step. An HTTP error fails the start
+  (the job script then prints the server log and exits before any cell runs); the probe's
+  result is recorded in `endpoint.json` and the start output. `yuka serve probe -p <profile>`
+  repeats it on a running server; `probe: chat` or `probe: none` in a profile relaxes it.
+  Still worth reading first in a finished job: the mswea `hello-yuka` reward, which must be 1
+  for every model.
+* **One `exec` is capped at 600 s by Harbor's singularity backend.** `SingularityEnvironment.exec`
+  sends each command as one HTTP request to its in-sandbox exec server with a 600 s timeout unless
+  the caller passes `timeout_sec`. mini-swe-agent is a single long `exec` (Harbor's agent passes no
+  timeout), so every step longer than 10 min was cut off and reported as
+  `AgentTimeoutError: Agent execution timed out after 1800.0 seconds`, although the task's agent
+  timeout is 1800 s; the state at 600 s was still verified, so some cut-off steps scored 1.
+  Terminus-2 is unaffected (many short tmux execs; steps of 1600 s ran fine). This hit 3 of 21
+  mswea chain steps in the first pass (27B ×2, Flash-Next ×1) and 14 of 42 in the repeat pass
+  (27B 11, 9B 3), i.e. the first-pass 27B·mswea ratelimit loss was partly a truncation. Docker on
+  `prg` has no such cap. `MiniSweAgentMcpFix` now passes `exec_timeout_sec` (default 7200) on
+  every exec so Harbor's own agent timeout is the binding limit; the truncated mswea cells were
+  moved to `jobs/invalid/exec-timeout-600/` and rerun.
+* **Harbor's staging directory must not be on XFS.** With no `/etc/subuid` entry, Apptainer runs
   `--fakeroot` as "fakeroot command combined with root-mapped namespace": every sandbox process
   has `libfakeroot.so` preloaded and a `faked` daemon that records file modes by device+inode.
   Harbor copies artifacts *out* through `/staging` (recorded by `faked`), the host deletes them,
@@ -86,6 +109,19 @@ has a counterpart in `scripts/tsubame/` or `configs/tsubame.env.example`.
 * Network: compute nodes reach the internet directly (SINET6; NAT 131.112.133.241/242), so
   `apptainer pull`, `hf download` and `uv` work inside jobs. Apptainer shares the host
   network namespace: the vLLM server on `127.0.0.1:8000` is reachable from every sandbox.
+
+* **Harbor singularity backend, audited 2026-10-31** (`harbor/environments/singularity/`): one
+  exec = one HTTP POST to an in-sandbox FastAPI server; with `timeout_sec` unset the client gives
+  up after 600 s and the container process is *not* killed (it keeps one of the server's 40
+  worker threads); with `timeout_sec` set the command runs under `timeout --signal=TERM N` and rc
+  124 is passed through, not raised. stdout is buffered whole (nothing streams, stderr merged,
+  `ExecResult.stderr` always None). `--writable-tmpfs` has no size argument, so the overlay is the
+  site's `sessiondir max size` (64 MiB) and it also holds `/tmp`, through which Harbor's tar-based
+  directory transfers go. `bootstrap.sh` runs `apt-get update` at every sandbox start and
+  pip-installs uvicorn/fastapi if the image lacks them (network needed at trial start). Uploads
+  are `cp -r /staging/<name>/. <target>/` executed as the default user via `su`; the image cache
+  is a fresh `mkdtemp` per environment unless `singularity_image_cache_dir` is set (we set it).
+  Memory limits apply only when the task config declares one.
 
 ### Component versions (checked 2026-10-29)
 
@@ -142,17 +178,45 @@ uv run yuka tasks materialize tasks/chains --out build/tasks/chains --sif-dir $S
 uv run yuka tasks materialize tasks/derived/pilot --out build/tasks/derived-pilot --sif-dir $SIF_DIR
 ```
 
-## Checks before spending points
+## Rules for spending points (agreed 2026-10-31)
+
+* **No `qsub` without the user's explicit OK for that submission**, whatever the resource type,
+  and no reruns of invalidated cells on my own initiative. Each request names the jobs, what they
+  will show and the cost from the charging rule below, with the walltime actually needed.
+* **Charging rule** (Charging Rules of TSUBAME4.0, appended table 2): points per job =
+  nodes × resource factor × priority factor × (0.7 × max(actual s, 300) + 0.1 × requested s) / 3600,
+  factors node_f 1.0, node_q 0.25, gpu_1 0.2, cpu_4 0.015. So a 45-min node_q job requested
+  with `h_rt=3:00:00` costs 0.25 × (0.7 × 0.75 h + 0.1 × 3 h) = 0.21 pt, and the requested term is
+  a third of it: **ask for the walltime the job needs, not a safety margin of hours.** The
+  `t4-user-info group point` ledger first shows the deduction made at submission, which matched
+  factor × 0.8 × requested exactly (0.60 pt per 3-h node_q job: 1.80 after three, 3.00 after
+  five on 2026-10-30), and settles to the actual-time figure later; the five repeat-pass jobs
+  should settle at ≈1.14 pt, i.e. ≈1.9 pt returns (to verify against the balance of 153.44).
+* **CPU rehearsal before GPU runs.** Anything that touches the singularity backend, Harbor's
+  multi-step handling or the job scripts is first exercised with no model at all: the oracle agent
+  on a full chain and the slow-exec check (`configs/experiments/tsubame-rehearsal.yaml`), on the
+  login node for minutes-long runs or a `cpu_4` job otherwise.
+* Read the backend code once (Harbor's `environments/singularity/singularity.py`) before relying
+  on it; the limits found so far are listed under *Containers*.
+
+## Checks before spending points: the CPU rehearsal
 
 ```bash
-qsub scripts/tsubame/job_gpu_trial.sh                         # free trial run: H100 visible inside the vLLM SIF
-qsub -g tga-aca-bench scripts/tsubame/job_smoke.sh            # cpu_4, 30 min: Harbor+singularity+oracle on dev tasks
-qsub -g tga-aca-bench scripts/tsubame/job_oracle_chains.sh    # cpu_8, 40 min: chains, DNS, pre-baked agent, overlay size
+qsub scripts/tsubame/job_gpu_trial.sh                      # free trial run: H100 visible inside the vLLM SIF
+qsub -g tga-aca-bench scripts/tsubame/job_rehearsal.sh     # cpu_4, ≈25 min, ≈0.01 pt: everything but the model
 ```
 
-`job_oracle_chains.sh` prints `DNS ok/BROKEN` for Harbor's default mounts and for
-`home,tmp`, the pre-baked mini-swe-agent version, how many MiB the overlay accepts, and the
-per-step `reward.json` of the oracle on both chains.
+`job_rehearsal.sh` prints one `PASS`/`FAIL` line per check and exits 1 on any failure:
+sandbox DNS, the pre-baked mini-swe-agent toolchain, overlay headroom, Harbor's staging
+directory not on XFS, the oracle on dev + both chains with five attempts per task
+(`configs/experiments/tsubame-rehearsal-oracle.yaml`: ≈60 upload rounds after artifact
+downloads, every step must score 1, no exception), and one 660 s exec through Harbor
+(`configs/experiments/tsubame-rehearsal-exec.yaml`, `yuka.harbor.agents:SlowExecAgent`). Run it
+after any change to the sandbox backend, Harbor, the job scripts or the tasks, before the GPU
+job. The 2026-10-29 predecessor (oracle, two trials, 76 s) passed while the inode-reuse race and
+the 600 s exec cap were both live: too few upload rounds and nothing slow. Both experiments also
+run on prg with `SANDBOX_TYPE=docker` (tasks materialised with `--tag latest`) to check the
+plumbing for free; Docker has neither failure mode, so only the singularity run is the rehearsal.
 
 ## First model runs (`configs/experiments/tsubame-smoke.yaml`)
 
@@ -199,6 +263,30 @@ modes that invalidated the first passes (shared port, vLLM tool calling, XFS ino
 fakeroot) are described under *Containers* above. After any job, check first that every
 mini-swe-agent `hello-yuka` reward is 1 and that no `steps/*/` directory lacks
 `verifier/reward.json`.
+
+### Repeat pass (2026-10-30, `configs/experiments/tsubame-rep.yaml`)
+
+The same cells with `n_attempts: 3` for the three node_q models (Flash-Next parked until the
+group has disk), a separate experiment name so the first pass stays an independent sample, the
+first jobs with the serve probe (passed on all servers), and, after the 600 s exec cap was found
+and fixed, the two mini-swe-agent cells it had truncated rerun. 54 trials, no exception, no
+staging failure, no step without a reward, every `hello-yuka` 1. Steps passed over three
+attempts, then chain reward mean ± sd:
+
+| cell | ratelimit b/h/k | txnledger c/c/p | ratelimit | txnledger | tokens/step | agent s/step |
+|---|---|---|---|---|---|---|
+| Terminus-2 · 27B | 3/3 2/3 3/3 | 3/3 3/3 3/3 | 0.89 ± 0.19 | 1.00 ± 0 | 146 k | 594 |
+| mini-swe-agent · 27B | 2/3 2/3 2/3 | 3/3 3/3 3/3 | 0.67 ± 0.58 | 1.00 ± 0 | 449 k | 430 |
+| mini-swe-agent · 9B | 2/3 0/3 0/3 | 2/3 0/3 0/3 | 0.22 ± 0.19 | 0.22 ± 0.19 | 1160 k | 323 |
+| Terminus-2 · 9B | 0/3 0/3 0/3 | 2/3 0/3 0/3 | 0.00 | 0.22 ± 0.19 | 677 k | 321 |
+| mini-swe-agent · 4B | 1/3 0/3 0/3 | 1/3 0/3 0/3 | 0.11 ± 0.19 | 0.11 ± 0.19 | 1094 k | 237 |
+| Terminus-2 · 4B | 0/3 0/3 0/3 | 2/3 0/3 0/3 | 0.00 | 0.22 ± 0.19 | 1222 k | 341 |
+
+Reading: the 27B solves both chains with either scaffold, Terminus-2 with a third of the
+tokens; the first pass's single 0 for mini-swe-agent·27B on ratelimit was one unlucky draw of
+three (and partly truncation). The 9B and 4B get the first step of a chain sometimes and the
+later steps never, under either scaffold, so "near miss" in the first pass was the optimistic
+reading of one sample. Cost: five node_q jobs, 4.35 h wall-clock (≈1.1 pt by the charging rule).
 
 ## Full runs
 

@@ -126,6 +126,9 @@ def run(paths: list[Path], out_dir: Path, *, manifest_paths: list[Path] | None =
             "chain": trial.chain, "experiment": trial.experiment, "agent_label": trial.agent_label, "model_label": trial.model_label,
             "strategy": trial.strategy, "attempt": trial.attempt, "reward": trial.reward, "rewards": trial.rewards,
             "exception": trial.exception, "n_steps": len(trial.steps), "steps_passed": sum(1 for s in trial.steps if (s.reward or 0) >= 1.0),
+            # step-level exceptions (e.g. agent timeouts) leave the trial-level field empty; count them so the
+            # cell table's "errors" does not hide truncated steps whose state was still verified
+            "n_step_exceptions": sum(1 for s in trial.steps if s.exception),
             "total_tokens": sum(toks) if toks else None, "agent_seconds": sum(s.agent_seconds or 0 for s in trial.steps) or None,
             "predecessor_label": trial.predecessor_label, "successor_label": trial.successor_label,
         })
