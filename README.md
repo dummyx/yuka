@@ -61,7 +61,7 @@ open analysis/pilot/report.md
 | layer | source | examples |
 |---|---|---|
 | outcome | hidden suites per step | `reward`, `step_pass_frac`, `regression_pass_frac` |
-| code quality | workspace snapshot after each step | cyclomatic complexity, maintainability index, Halstead, duplication, docstring/annotation coverage, smells, Bandit/Ruff, dependencies |
+| code quality | workspace snapshot after each step | cyclomatic and cognitive complexity, maintainability index, Halstead, duplication, cohesion (LCOM4), coupling (fan-in/out, import cycles), defensive density, naming, magic numbers, docstring/annotation coverage, test assertion density, smells, Bandit/Ruff, dependencies, distance from the reference solution (line similarity, size ratio, public-API recall/drift) |
 | change hygiene | snapshot vs. the state the agent started from | diff size, scratch files, baseline tests modified, dependency drift, self-churn |
 | trajectory | Harbor ATIF | steps, tool mix, exploration before editing, edit/test cycles, rework, loops, errors, tokens, time, test-gaming and destructive commands, overclaiming |
 | maintainability | derived (hand-off) tasks | `Maint(P→S)`, `MaintGap(P)`, `SelfBias(P)`, `Robustness(S)`, `CostTax`, session-vs-code, metric→maintainability predictors |

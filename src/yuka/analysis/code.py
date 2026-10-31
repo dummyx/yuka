@@ -3,7 +3,9 @@
 Python gets the full treatment (radon complexity / maintainability index / Halstead, an AST
 pass for structure and smells, optional ruff and bandit). Other languages fall back to
 ``lizard`` (cyclomatic complexity, NLOC, parameters, function length) and line counts.
-Duplication is a language-agnostic normalised-line window measure.
+Duplication is a language-agnostic normalised-line window measure. Design-level signals
+(cognitive complexity, cohesion, coupling, defensive density, naming, magic numbers, test
+assertion density) come from ``structure.py`` and are merged into the same flat record.
 
 Everything here is a *signal*, not a verdict: the maintainability study asks which of these
 signals, if any, predict downstream success of another agent.
@@ -104,11 +106,15 @@ class CodeMetrics:
     n_dependencies: int = 0
     public_symbols: int = 0
     files: dict[str, dict[str, Any]] = field(default_factory=dict)
+    structure: Any = None  # StructureMetrics; flattened into as_dict()
 
     def as_dict(self, include_files: bool = False) -> dict[str, Any]:
         d = dict(self.__dict__)
         if not include_files:
             d.pop("files", None)
+        struct = d.pop("structure", None)
+        if struct is not None:
+            d.update(struct.as_dict())
         return d
 
 
@@ -379,6 +385,8 @@ def compute(root: Path, *, run_tools: bool = True) -> CodeMetrics:
     smells: Counter[str] = Counter()
     security: Counter[str] = Counter()
     langs: Counter[str] = Counter()
+    py_sources: dict[str, str] = {}
+    py_tests: dict[str, str] = {}
     for path in iter_source_files(root):
         rel = str(path.relative_to(root))
         try:
@@ -394,7 +402,11 @@ def compute(root: Path, *, run_tools: bool = True) -> CodeMetrics:
             m.n_test_files += 1
             m.test_sloc += info["sloc"]
             m.n_test_functions += info.get("n_test_functions", 0)
+            if path.suffix == ".py":
+                py_tests[rel] = text
             continue
+        if path.suffix == ".py" and not info.get("parse_error"):
+            py_sources[rel] = text
         langs[info["language"]] += 1
         m.n_source_files += 1
         m.loc += info["loc"]
@@ -453,6 +465,9 @@ def compute(root: Path, *, run_tools: bool = True) -> CodeMetrics:
     m.duplication_ratio = (dup / total) if total else 0.0
     m.dependencies = _dependencies(root)
     m.n_dependencies = len(m.dependencies)
+    from . import structure as structure_metrics
+
+    m.structure = structure_metrics.compute(py_sources, py_tests, sloc=m.sloc)
     if run_tools:
         n, by_code = _run_ruff(root)
         m.ruff_available = n is not None

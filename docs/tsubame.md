@@ -144,7 +144,8 @@ year-old model and a six-month-old vLLM because defaults were copied without che
 
 ```bash
 # laptop: copy the repo (git clone on the login node also works)
-rsync -az --exclude .venv --exclude jobs --exclude build ./ tsubame:~/yuka/
+rsync -az --exclude .venv --exclude /jobs --exclude /build --exclude /analysis ./ tsubame:~/yuka/
+# anchor the excludes with a leading slash: a bare `--exclude analysis` also skips src/yuka/analysis/
 ssh tsubame 'bash ~/yuka/scripts/tsubame/setup_home.sh'          # uv, python 3.12, harbor 0.25, yuka venv
 ```
 

@@ -10,12 +10,14 @@ from typing import Any
 from ..util import read_json, write_json
 from . import code as code_metrics
 from . import hygiene as hygiene_metrics
+from . import reference as reference_metrics
 from . import trajectory as traj_metrics
 from .loader import StepRecord, TrialRecord, load_jobs
 from .maintainability import build as build_maintainability
 from .maintainability import predictors
 from .report import (
     cell_summary,
+    design_summary,
     failed_tests_summary,
     maintainability_report,
     near_miss_summary,
@@ -24,8 +26,17 @@ from .report import (
 
 PREDICTOR_METRICS = ["code_cc_mean", "code_cc_max", "code_mi_mean", "code_duplication_ratio", "code_docstring_coverage",
                      "code_annotation_coverage", "code_function_length_mean", "code_nesting_max", "code_sloc",
-                     "code_test_to_code_ratio", "code_ruff_violations", "code_security_total", "hyg_diff_size",
-                     "hyg_scratch_files_left", "traj_n_agent_steps", "traj_rework_ratio"]
+                     "code_test_to_code_ratio", "code_ruff_violations", "code_security_total",
+                     # design-level signals (structure.py) and distance from the reference solution (reference.py)
+                     "code_cognitive_mean", "code_cognitive_max", "code_lcom4_mean", "code_fan_out_mean", "code_import_cycles",
+                     "code_defensive_density", "code_swallowed_exceptions", "code_identifier_length_mean",
+                     "code_dictionary_word_ratio", "code_magic_number_density", "code_test_assert_density",
+                     "code_n_third_party_imports", "code_file_sloc_max",
+                     "ref_similarity", "ref_sloc_ratio", "ref_api_recall", "ref_api_precision", "ref_api_signature_mismatch",
+                     "hyg_diff_size", "hyg_scratch_files_left", "traj_n_agent_steps", "traj_rework_ratio"]
+# code_* metrics whose change against the step's baseline is also recorded (delta_*)
+DELTA_METRICS = ("cc_mean", "cc_max", "mi_mean", "sloc", "duplication_ratio", "n_functions", "security_total", "n_dependencies",
+                 "public_symbols", "cognitive_total", "defensive_statements", "magic_numbers", "n_third_party_imports", "fan_out_max")
 
 
 def _baseline_for(trial: TrialRecord, step: StepRecord, chain_roots: list[Path]) -> Path | None:
@@ -87,15 +98,21 @@ def analyse_step(trial: TrialRecord, step: StepRecord, chain_roots: list[Path], 
     row["code_smells_total"] = sum(cm.smells.values())
     if baseline and baseline.is_dir():
         bm = code_metrics.compute(baseline, run_tools=False)
-        for k in ("cc_mean", "cc_max", "mi_mean", "sloc", "duplication_ratio", "n_functions", "security_total", "n_dependencies", "public_symbols"):
-            a, b = getattr(cm, k), getattr(bm, k)
+        cur, base = cm.as_dict(), bm.as_dict()
+        for k in DELTA_METRICS:
+            a, b = cur.get(k), base.get(k)
             row[f"delta_{k}"] = (a - b) if a is not None and b is not None else None
+    chain_dir = reference_metrics.find_chain_dir(trial.task_path, trial.chain, chain_roots, step.name)
+    rm = reference_metrics.compute(step.workspace, chain_dir, step.name)
+    row.update(_flatten("ref_", rm.as_dict()))
+    row["ref_api_missing"] = ";".join(rm.api_missing)
+    row["ref_api_extra_count"] = len(rm.api_extra)
     hm = hygiene_metrics.compute(step.workspace, baseline)
     row.update(_flatten("hyg_", hm.as_dict(include_changes=False)))
     row["_hygiene"] = hm
     if cache_dir and step.workspace:
         write_json(cache_dir / trial.job_name / f"{trial.trial_name}__{step.name}.json",
-                   {"trajectory": tm.as_dict(), "code": cm.as_dict(include_files=True), "hygiene": hm.as_dict()})
+                   {"trajectory": tm.as_dict(), "code": cm.as_dict(include_files=True), "hygiene": hm.as_dict(), "reference": rm.as_dict()})
     return row
 
 
@@ -151,6 +168,10 @@ def run(paths: list[Path], out_dir: Path, *, manifest_paths: list[Path] | None =
           "_A test failed by every cell on a step usually means the instruction is ambiguous or the test over-specifies; check it before blaming the agents._", "",
           failed_tests_summary(step_rows), "",
           "## Code quality, hygiene and trajectory by cell (means over steps)", "", step_quality_summary(step_rows), "",
+          "## Design signals and distance from the reference solution by cell (means over steps)", "",
+          "_cognitive = SonarSource cognitive complexity per function; lcom4 = class cohesion (1 is cohesive); defensive = raise/except/assert/isinstance per 100 SLOC; "
+          "ref similarity = size-weighted line similarity to the step's reference solution; api recall = share of the reference's public symbols present._", "",
+          design_summary(step_rows), "",
           "## Cross-agent maintainability", "", maintainability_report(maint), ""]
     if pred["n"]:
         md += [f"## Which predecessor code metrics predict successor success? (Spearman, n={pred['n']} predecessors)", ""]

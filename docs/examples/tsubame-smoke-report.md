@@ -127,3 +127,18 @@ every step rewarded, every `hello-yuka` 1. Steps passed over three attempts
   the cell is not measurable on this backend; Terminus-2·27B steps run up to 1682 s.
 * Per-cell reports with the new `reward sd` and `trials w/ exceptions` columns:
   `$JOBS_DIR/analysis/tsubame-rep__*/report.md` (local copies under `analysis/tsubame-rep/`).
+
+### Design signals and distance from the reference (added 2026-11-01)
+
+_Re-analysis of the same 54 trials with the design-level and reference-distance metrics (`yuka analyze ... --no-tools` on the login node, ~90 s, no points). Means over the 21 steps per cell._
+
+| agent | model | strategy | n steps | cognitive_mean | cognitive_max | lcom4_mean | fan_out_mean | import_cycles | defensive_density | swallowed_exceptions | identifier_length_mean | dictionary_word_ratio | magic_number_density | test_assert_density | n_third_party_imports | ref similarity | ref sloc_ratio | ref api_recall | ref api_extra_count | ref api_signature_mismatch |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| mswea | qwen3.5-4b | vanilla | 21 | 4.140 | 14.857 | 1.435 | 0.378 | 0.000 | 14.051 | 0.190 | 7.523 | 0.897 | 4.522 | 1.682 | 0.000 | 0.257 | 1.529 | 0.901 | 0.714 | 0.000 |
+| mswea | qwen3.5-9b | vanilla | 21 | 4.257 | 15.667 | 1.264 | 0.344 | 0.000 | 13.207 | 0.000 | 7.509 | 0.894 | 3.765 | 1.904 | 0.000 | 0.246 | 1.989 | 0.950 | 0.429 | 0.048 |
+| mswea | qwen3.8-27b-fp8 | vanilla | 21 | 3.029 | 12.714 | 1.250 | 0.290 | 0.000 | 10.150 | 0.000 | 6.727 | 0.895 | 2.838 | 2.180 | 0.000 | 0.317 | 1.844 | 0.952 | 0.000 | 0.095 |
+| terminus2 | qwen3.5-4b | vanilla | 21 | 4.034 | 14.095 | 1.335 | 0.341 | 0.000 | 14.739 | 0.048 | 6.991 | 0.903 | 3.041 | 1.500 | 0.000 | 0.265 | 1.451 | 0.938 | 0.905 | 0.190 |
+| terminus2 | qwen3.5-9b | vanilla | 21 | 4.361 | 16.524 | 1.250 | 0.346 | 0.000 | 15.242 | 0.095 | 7.199 | 0.871 | 3.854 | 1.611 | 0.000 | 0.254 | 1.723 | 0.913 | 0.524 | 0.048 |
+| terminus2 | qwen3.8-27b-fp8 | vanilla | 21 | 3.413 | 16.143 | 1.250 | 0.284 | 0.000 | 13.744 | 0.048 | 6.767 | 0.882 | 3.706 | 1.738 | 0.000 | 0.368 | 1.462 | 0.952 | 0.000 | 0.000 |
+
+Readings: every cell writes 1.5-2x the reference's code lines at ~0.25-0.37 line similarity, so agents solve the steps with their own structure rather than the reference's. The 27B model keeps 95% of the reference's public API and adds no extra public symbols; the 4B model adds 0.7-0.9 extra public symbols per step and misses more of the reference API (recall 0.90-0.94), which is where its hidden-test failures come from. Cognitive complexity is higher for the small models (4.0-4.4 vs 3.0-3.4 per function); the 4B/9B cells are also the only ones with swallowed exceptions. The dictionary-word ratio is flat (0.87-0.90) and does not separate the cells.

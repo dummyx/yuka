@@ -53,6 +53,20 @@ def step_quality_summary(step_rows: list[dict[str, Any]]) -> str:
     return table(["agent", "model", "strategy", "n steps", *[c.replace("code_", "").replace("hyg_", "").replace("traj_", "") for c in cols]], rows)
 
 
+def design_summary(step_rows: list[dict[str, Any]]) -> str:
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for r in step_rows:
+        groups[(r["agent_label"], r["model_label"], r["strategy"] or "-")].append(r)
+    cols = ["code_cognitive_mean", "code_cognitive_max", "code_lcom4_mean", "code_fan_out_mean", "code_import_cycles",
+            "code_defensive_density", "code_swallowed_exceptions", "code_identifier_length_mean", "code_dictionary_word_ratio",
+            "code_magic_number_density", "code_test_assert_density", "code_n_third_party_imports",
+            "ref_similarity", "ref_sloc_ratio", "ref_api_recall", "ref_api_extra_count", "ref_api_signature_mismatch"]
+    rows = []
+    for key, rs in sorted(groups.items()):
+        rows.append([*key, len(rs), *[mean([r.get(c) for r in rs]) for c in cols]])
+    return table(["agent", "model", "strategy", "n steps", *[c.replace("code_", "").replace("ref_", "ref ") for c in cols]], rows)
+
+
 def maintainability_report(m: dict[str, Any]) -> str:
     if not m.get("predecessors"):
         return "_No derived (hand-off) trials found; run `yuka handoff compile` and a successor job first._"

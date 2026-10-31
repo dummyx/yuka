@@ -65,6 +65,21 @@ _A test failed by every cell on a step usually means the instruction is ambiguou
 | terminus2 | qwen3.8-27b | plan-first | 7 | 1.000 | 3.876 | 58.076 | 0.000 | 0.613 | 2.286 | 0.000 | 221.143 | 0.000 | 0.000 | 14.571 | 4.571 | 0.512 | 0.075 | 230247.286 |
 | terminus2 | qwen3.8-27b | vanilla | 37 | 0.865 | 3.538 | 55.896 | 0.000 | 0.600 | 4.595 | 0.000 | 172.351 | 0.000 | 0.027 | 15.189 | 4.649 | 0.248 | 0.146 | 271241.946 |
 
+## Design signals and distance from the reference solution by cell (means over steps)
+
+_Added 2026-11-01 by re-running `yuka analyze` with the design-level and reference-distance metrics; the oracle rows (similarity 1.0, API recall 1.0) are the sanity check. Agents write 1.7-1.9x the reference's code lines and keep ~95% of its public API; Terminus-2 has the higher cognitive complexity and the lower test assertion density._
+
+_cognitive = SonarSource cognitive complexity per function; lcom4 = class cohesion (1 is cohesive); defensive = raise/except/assert/isinstance per 100 SLOC; ref similarity = size-weighted line similarity to the step's reference solution; api recall = share of the reference's public symbols present._
+
+| agent | model | strategy | n steps | cognitive_mean | cognitive_max | lcom4_mean | fan_out_mean | import_cycles | defensive_density | swallowed_exceptions | identifier_length_mean | dictionary_word_ratio | magic_number_density | test_assert_density | n_third_party_imports | ref similarity | ref sloc_ratio | ref api_recall | ref api_extra_count | ref api_signature_mismatch |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| mswea | qwen3.8-27b | plan-first | 7 | 2.641 | 12.429 | 1.083 | 0.284 | 0.000 | 8.320 | 0.000 | 6.746 | 0.936 | 2.367 | 2.270 | 0.000 | 0.281 | 1.929 | 0.952 | 1.000 | 0.000 |
+| mswea | qwen3.8-27b | vanilla | 38 | 2.678 | 15.316 | 1.362 | 0.370 | 0.000 | 11.168 | 0.000 | 6.916 | 0.951 | 1.123 | 2.154 | 0.000 | 0.320 | 1.874 | 0.959 | 0.289 | 0.158 |
+| oracle | none | - | 7 | 2.541 | 8.714 | 1.458 | 0.365 | 0.000 | 11.709 | 0.000 | 6.149 | 0.864 | 4.038 | 1.500 | 0.000 | 1.000 | 1.000 | 1.000 | 0.000 | 0.000 |
+| oracle | none | vanilla | 8 | 2.951 | 7.000 | 1.250 | 0.266 | 0.000 | 10.603 | 0.000 | 5.864 | 0.787 | 6.808 | 1.500 | 0.000 | 1.000 | 1.000 | 1.000 | 0.000 | 0.000 |
+| terminus2 | qwen3.8-27b | plan-first | 7 | 3.611 | 17.143 | 1.250 | 0.284 | 0.000 | 11.586 | 0.000 | 6.682 | 0.894 | 3.840 | 1.633 | 0.000 | 0.336 | 1.674 | 0.952 | 0.000 | 0.000 |
+| terminus2 | qwen3.8-27b | vanilla | 38 | 3.012 | 18.158 | 1.424 | 0.342 | 0.000 | 12.082 | 0.000 | 6.811 | 0.939 | 1.449 | 1.820 | 0.000 | 0.343 | 1.711 | 0.958 | 0.237 | 0.000 |
+
 ## Cross-agent maintainability
 
 ### Maint(P → S): successor reward by predecessor
@@ -138,12 +153,32 @@ _A test failed by every cell on a step usually means the instruction is ambiguou
 | code_nesting_max | -0.031 |
 | code_sloc | -0.243 |
 | code_test_to_code_ratio | 0.403 |
-| code_ruff_violations | 0.412 |
+| code_ruff_violations | – |
 | code_security_total | – |
+| code_cognitive_mean | 0.195 |
+| code_cognitive_max | 0.161 |
+| code_lcom4_mean | -0.577 |
+| code_fan_out_mean | 0.157 |
+| code_import_cycles | – |
+| code_defensive_density | 0.038 |
+| code_swallowed_exceptions | – |
+| code_identifier_length_mean | 0.153 |
+| code_dictionary_word_ratio | 0.243 |
+| code_magic_number_density | 0.111 |
+| code_test_assert_density | 0.309 |
+| code_n_third_party_imports | – |
+| code_file_sloc_max | 0.181 |
+| ref_similarity | 0.081 |
+| ref_sloc_ratio | -0.081 |
+| ref_api_recall | -0.272 |
+| ref_api_precision | -0.111 |
+| ref_api_signature_mismatch | – |
 | hyg_diff_size | -0.193 |
 | hyg_scratch_files_left | – |
 | traj_n_agent_steps | -0.232 |
 | traj_rework_ratio | -0.108 |
+
+_Regenerated 2026-11-01 with the new metrics. With 20 predecessors nothing here is significant; the strongest signals are class cohesion (LCOM4, rho -0.58: less cohesive predecessor classes, worse successor outcomes), test-to-code ratio (+0.40) and the predecessor's own test assertion density (+0.31). Classic complexity (cyclomatic, cognitive) is near zero, as CodeThread reported._
 
 ## Flags (test gaming, test edits, destructive commands, overclaiming)
 

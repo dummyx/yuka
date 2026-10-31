@@ -109,7 +109,7 @@ run-to-run variance in agent benchmarks exceeds many between-cell differences.
 
 ```
 analysis/<name>/
-  steps.jsonl / steps.csv        one row per (trial, step): outcome + traj_* + code_* + hyg_* + delta_*
+  steps.jsonl / steps.csv        one row per (trial, step): outcome + traj_* + code_* + ref_* + hyg_* + delta_*
   trials.jsonl / trials.csv      one row per trial
   maintainability.json           matrix and derived metrics
   predictors.json                Spearman of predecessor code metrics vs successor success
@@ -134,12 +134,34 @@ Column families:
   regex security hits and Bandit severities, Ruff violation counts, normalised-line
   duplication ratio, dependency list/count, public symbol count, test SLOC and test/code
   ratio. Non-Python files get `lizard` complexity.
+* `code_*` design signals (`structure.py`, Python only, no tools needed): cognitive
+  complexity (SonarSource definition on the AST; mean/max/total, % > 15), class cohesion
+  `lcom4_mean`/`lcom4_max` (connected components of methods linked by shared attributes or
+  calls; 1 = cohesive), `class_methods_max` and `god_classes` (> 20 methods), module coupling
+  (`n_modules`, internal import `fan_out_mean`/`fan_out_max`/`fan_in_max`, `import_cycles`,
+  `third_party_imports` outside the stdlib), defensive density (`raise`/`except`/`assert`/
+  `isinstance` per 100 SLOC) and `swallowed_exceptions` (handlers that only pass/return),
+  naming (`identifier_length_mean`, `single_letter_ratio` outside loop targets,
+  `naming_pep8_ratio`, `dictionary_word_ratio` of identifier words against the system word
+  list or `$YUKA_WORDLIST`), `magic_numbers` and their density (numeric literals outside
+  CONSTANT assignments and default arguments), `module_docstring_coverage`, `file_sloc_max`,
+  and for the agent's own tests `test_assertions`, `test_assert_density` (per test function)
+  and `tests_without_assert`.
+* `ref_*` (`reference.py`): distance from the step's reference solution (initial repo +
+  the step's cumulative `solution/files`): `similarity` (size-weighted line similarity),
+  `diff_lines`, `sloc_ratio` (> 1 = more code than the reference), `files_missing`/`files_extra`,
+  public-API `api_recall` (share of the reference's `module.Class.method` symbols present),
+  `api_precision`, `api_jaccard`, `api_signature_mismatch` (shared symbols whose parameter
+  names differ), `api_missing` (list) and `api_extra_count`. Derived (hand-off) tasks are
+  compared with the chain's reference for the same step name.
 * outcome: `reward` (strict: new tests all pass and no regression), `step_pass`, `step_pass_frac`,
   `regression_pass_frac`, `failed_tests` (ids parsed from the verifier's JUnit XML) and
   `n_failed_tests`. The report's "most frequently failed hidden tests" table marks a test
   failed by every cell with `check spec`: in pilot 1 that pattern exposed four ambiguous
   instructions rather than agent failures, so read it before interpreting rewards.
-* `delta_*`: change of key `code_*` metrics versus the step's baseline.
+* `delta_*`: change of key `code_*` metrics versus the step's baseline (`DELTA_METRICS` in
+  `run.py`: complexity, MI, SLOC, duplication, functions, security hits, dependencies, public
+  symbols, cognitive total, defensive statements, magic numbers, third-party imports, fan-out).
 * `hyg_*`: files added/modified/deleted by kind, lines added/deleted, baseline tests
   modified/deleted, tests added, scratch files left, dependency files touched, binary files
   added; `self_churn_from_prev` = share of lines added in step k deleted again in step k+1.

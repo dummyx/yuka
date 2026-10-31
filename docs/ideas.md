@@ -44,9 +44,17 @@ that are *not* classic complexity and worth testing first:
   self-churn, diff size relative to the reference solution.
 * **Interface drift**: public symbol count and API surface relative to the reference;
   "defensive bloat" (input-validation/error-handling density, which CodeThread found
-  predictive).
+  predictive). *Implemented 2026-11-01*: `ref_api_recall`/`ref_api_precision`/
+  `ref_api_signature_mismatch`, `ref_similarity`, `ref_sloc_ratio`, `code_defensive_density`,
+  `code_swallowed_exceptions`.
 * **Readability proxies**: docstring/annotation coverage, naming (identifier length and
-  dictionary-word ratio), comment ratio, duplication.
+  dictionary-word ratio), comment ratio, duplication. *Implemented 2026-11-01*:
+  `code_identifier_length_mean`, `code_single_letter_ratio`, `code_naming_pep8_ratio`,
+  `code_dictionary_word_ratio`, `code_magic_number_density`.
+* **Design structure** (*implemented 2026-11-01*): cognitive complexity, LCOM4 cohesion,
+  god classes, import fan-in/fan-out and cycles, third-party imports, largest file. All of
+  these are in `PREDICTOR_METRICS`, so `predictors.json` ranks them as soon as a matrix
+  with enough predecessors exists (n ≥ 8).
 * **Test quality** of agent-written tests: mutation score against the hidden suite's
   mutants (add `mutmut` in the verifier image as an optional reward dimension).
 * **Trajectory-derived**: rework ratio and edit/test cycles of the predecessor as a proxy
