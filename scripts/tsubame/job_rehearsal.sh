@@ -63,7 +63,9 @@ check_cell() {   # $1 job name, $2 "rewards" to also require every reward == 1
   n_tr=$(ls -d "$dir"/*__*/ 2>/dev/null | wc -l)
   n_exc=$(grep -l "\"exception_type\": \"" "$dir"/*/result.json 2>/dev/null | wc -l)
   [ "$n_tr" -gt 0 ] && [ "$n_exc" -eq 0 ] && pass "$job: $n_tr trials, no trial/step exception" || fail "$job: $n_tr trials, $n_exc with exceptions"
-  grep -l "exception_type" "$dir"/*/result.json 2>/dev/null | head -3 | while read -r f; do grep -o "\"exception_type\": \"[^\"]*\", \"exception_message\": \"[^\"]\{0,160\}" "$f" | head -2; done
+  grep -l "\"exception_type\": \"" "$dir"/*/result.json 2>/dev/null | head -3 | while read -r f; do
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); es=[d.get("exception_info")]+[s.get("exception_info") for s in d.get("step_results") or []]; print("  ", sys.argv[1].split("/")[-2], "|", " | ".join(f"{e[\"exception_type\"]}: {str(e.get(\"exception_message\"))[:160]}" for e in es if e))' "$f"
+  done
   if [ "${2:-}" = "rewards" ]; then
     n_missing=0; for s in "$dir"/*/steps/*/; do [ -d "$s" ] && [ ! -f "$s/verifier/reward.json" ] && n_missing=$((n_missing+1)); done
     n_bad=$(cat "$dir"/*/verifier/reward.json "$dir"/*/steps/*/verifier/reward.json 2>/dev/null | grep -vc '"reward": 1')

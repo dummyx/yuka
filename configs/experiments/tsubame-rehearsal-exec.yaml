@@ -3,12 +3,15 @@
 # same exec budget mini-swe-agent gets; if the backend still cuts it short the trial records an
 # exception (the failure mode that truncated 14 mini-swe-agent steps on 2026-10-30 before it was
 # understood). Two trials on the smallest task; rewards are meaningless here, exceptions are not.
+# hello-yuka's own agent timeout is 600 s, so the multiplier below lifts Harbor's limit to 1200 s:
+# the check must fail only when the *backend* cuts the exec, not when Harbor's timeout fires
+# (which is what the first rehearsal run on 2026-10-31 reported: AgentTimeoutError at 600 s).
 name: tsubame-rehearsal-exec
 description: Single 660 s exec under the sandbox backend (exec-timeout check), no model.
 jobs_dir: ${JOBS_DIR:-jobs}
 n_attempts: ${YUKA_N_ATTEMPTS:-2}
 n_concurrent_trials: 2
-timeout_multiplier: 1.0
+timeout_multiplier: ${YUKA_EXEC_TIMEOUT_MULT:-2.0}
 environment:
   type: ${SANDBOX_TYPE:-singularity}
   delete: true

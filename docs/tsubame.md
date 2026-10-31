@@ -217,6 +217,11 @@ job. The 2026-10-29 predecessor (oracle, two trials, 76 s) passed while the inod
 the 600 s exec cap were both live: too few upload rounds and nothing slow. Both experiments also
 run on prg with `SANDBOX_TYPE=docker` (tasks materialised with `--tag latest`) to check the
 plumbing for free; Docker has neither failure mode, so only the singularity run is the rehearsal.
+First run (2026-10-31, job 9208605, cpu_4, 12.7 min, 0.01 pt): every check passed except the
+660 s exec, which failed for the wrong reason: hello-yuka's own agent timeout is 600 s and
+Harbor's `wait_for` fired before the backend could. The exec experiment now sets
+`timeout_multiplier: 2.0` (1200 s) so only a backend cut can fail it; the oracle part gave 15
+trials, 90 steps, all rewarded 1, no exception, confirming the Lustre staging fix at scale.
 
 ## First model runs (`configs/experiments/tsubame-smoke.yaml`)
 
