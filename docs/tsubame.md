@@ -222,6 +222,9 @@ First run (2026-10-31, job 9208605, cpu_4, 12.7 min, 0.01 pt): every check passe
 Harbor's `wait_for` fired before the backend could. The exec experiment now sets
 `timeout_multiplier: 2.0` (1200 s) so only a backend cut can fail it; the oracle part gave 15
 trials, 90 steps, all rewarded 1, no exception, confirming the Lustre staging fix at scale.
+Second run (2026-10-31, job 9211908, cpu_4, 13.8 min, 0.01 pt): all checks PASS, including the
+660 s exec (two trials, no exception). The gate is in place; run it after any change to Harbor,
+Apptainer, the SIFs or the staging path, and before each new GPU matrix.
 
 ## First model runs (`configs/experiments/tsubame-smoke.yaml`)
 
