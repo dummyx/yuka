@@ -163,6 +163,8 @@ vLLM image and downloads the model weights (compute nodes have internet):
 
 ```bash
 ssh prg 'cd ~/yuka-bench && uv run yuka images build'                   # yuka-base:0.2 + yuka-task-*
+# cronspec and jpatch (added 2026-11-01) have no SIF on the cluster yet; cronspec's image installs
+# tzdata on top of the base, so it must be rebuilt and relayed before any run that includes it.
 bash scripts/images/relay_to_tsubame.sh                                 # all yuka-task-* images, or name some
 ssh tsubame 'cd ~/yuka && qsub -g tga-aca-bench scripts/tsubame/job_build_sifs.sh'   # cpu_16, ≤ 2 h, ~0.1 pt
 ```

@@ -109,5 +109,6 @@ A cheap, predictive subset would be directly useful to practitioners as a merge 
 * Instruction leakage of the predecessor identity: the hand-off note says "another
   developer", never which agent; test with and without the note.
 * Serving nondeterminism (vLLM batching): fix seeds where supported, log server config.
-* Small task count: the pilot has two chains; the hand-off matrix multiplies trials but not
-  chains, so conclusions are about these codebases until the mined chains land.
+* Small task count: the pilot has two chains (four since 2026-11-01, when `cronspec` and
+  `jpatch` were added; no paid run has used them yet); the hand-off matrix multiplies trials
+  but not chains, so conclusions are about these codebases until the mined chains land.

@@ -1,0 +1,49 @@
+schema_version = "1.4"
+artifacts = [
+  { source = "/app", destination = "workspace", exclude = [".venv", "__pycache__", "*.pyc", ".pytest_cache", ".ruff_cache", "node_modules"] },
+]
+
+
+# Yuka maintenance chain: three dependent feature requests on one small codebase.
+# Every step is verified with its own hidden suite plus all earlier suites (regression).
+# No early stopping: later steps still run after a failed step so the analysis can
+# condition on predecessor quality. Workspace snapshots are collected after every step
+# and are the input to the quality analysis and the cross-agent hand-off compiler.
+
+multi_step_reward_strategy = "mean"
+
+[task]
+name = "yuka/cronspec"
+description = "Maintenance chain on a small cron-expression library: parsing and matching -> next/previous occurrence search -> time zones with DST, plus a latent weekday bug."
+keywords = ["yuka", "chain", "python", "maintainability"]
+
+[metadata]
+difficulty = "medium"
+category = "software-engineering"
+yuka_kind = "chain"
+yuka_language = "python"
+yuka_package = "cronspec"
+yuka_steps = ["parse", "schedule", "zones"]
+
+[agent]
+timeout_sec = 1800.0
+
+[verifier]
+timeout_sec = 300.0
+environment_mode = "shared"
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+workdir = "/app"
+
+
+[[steps]]
+name = "parse"
+
+[[steps]]
+name = "schedule"
+
+[[steps]]
+name = "zones"

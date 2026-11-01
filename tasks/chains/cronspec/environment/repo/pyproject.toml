@@ -1,0 +1,9 @@
+[project]
+name = "cronspec"
+version = "0.1.0"
+description = "Five-field cron expressions: parsing, matching, scheduling"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

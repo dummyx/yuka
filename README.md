@@ -72,7 +72,9 @@ See `docs/design.md#repository-map`. Tests: `uv run pytest`.
 
 ## Status (2026-10-28)
 
-Pilot task sets: two 3-step Python chains (`txnledger`, `ratelimit`) plus two smoke tasks.
+Task sets: four 3-step Python chains (`txnledger`, `ratelimit`, `cronspec`, `jpatch`) plus two smoke
+tasks. The pilot and TSUBAME results below predate `cronspec` and `jpatch` (added 2026-11-01); every
+chain's reference solutions are checked against its hidden suites by `tests/test_chains.py`.
 
 Verified:
 * reference solutions pass their hidden suites and fail without them (local simulation, `tests/`);
