@@ -14,3 +14,4 @@ dist/
 tasks/derived/
 configs/harbor/generated/
 /analysis/
+/datasets/   # Harbor Hub downloads (harbor datasets download -o datasets)

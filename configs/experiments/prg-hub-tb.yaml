@@ -1,0 +1,34 @@
+# Harbor Hub sanity slice on prg: six CPU-only Terminal-Bench tasks (terminal-bench/terminal-bench-cpu-only,
+# downloaded with `uv run harbor datasets download terminal-bench/terminal-bench-cpu-only -o datasets` on prg)
+# run with mini-swe-agent on Yuka's local 27B server. Purpose: check the scaffold and the single-step
+# analysis on external tasks at zero cluster cost; these are TB 4.0-era tasks, so a 27B mostly fails them.
+# The chosen tasks have plain python:*-slim images and no GPU/browser needs. Agent timeouts in the tasks
+# are tuned for frontier models (120-1800 s); the multiplier gives the one-request-at-a-time server room.
+name: prg-hub-tb
+description: Terminal-Bench CPU-only slice with mini-swe-agent on Qwen3.8-27B via local SGLang.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1          # the server runs max-running-requests=1
+timeout_multiplier: 6.0
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+datasets:
+  - path: datasets/terminal-bench-cpu-only
+    task_names: [interleaved-vigenere, html-js-filter, session-window-debug, wal-recovery-ordering, sound-change-cascade, production-planning]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}   # from `yuka serve env -p prg-rtx5090-sglang`
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    model_info: {max_tokens: 65536, max_input_tokens: 57344, max_output_tokens: 8192, input_cost_per_token: 0.0, output_cost_per_token: 0.0}   # prg serves context-length 65536 (configs/serving/prg-rtx5090-sglang.yaml)
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs: {version: "2.4.6", cost_limit: "0", config: {agent: {step_limit: 60}}}
+strategies: [vanilla]

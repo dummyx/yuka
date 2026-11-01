@@ -20,9 +20,9 @@ def test_matrix_expansion():
     plan = next(c for c in cells if c.strategy == "plan-first" and c.agent == "mini-swe-agent")
     assert plan.config["extra_instruction_paths"][0].endswith("plan-first.md")
     assert plan.config["agents"][0]["base_url"] == "http://127.0.0.1:30002/v1"
-    assert plan.config["agents"][0]["kwargs"]["litellm_model_registry"]["openai/RadixArk/Qwen3.8-27B-NVFP4"]["max_tokens"] == 131072
+    assert plan.config["agents"][0]["kwargs"]["litellm_model_registry"]["openai/RadixArk/Qwen3.8-27B-NVFP4"]["max_tokens"] == 65536  # prg serves a 65536 context
     t2 = next(c for c in cells if c.agent == "terminus-2")
-    assert t2.config["agents"][0]["kwargs"]["model_info"]["max_tokens"] == 131072
+    assert t2.config["agents"][0]["kwargs"]["model_info"]["max_tokens"] == 65536  # prg serves a 65536 context
     assert parse_job_name(plan.job_name)["strategy"] == "plan-first"
     assert plan.config["environment"]["extra_docker_compose"] == ["configs/harbor/overlays/host-network.yaml"]
     oracle = expand(load_experiment(REPO / "configs" / "experiments" / "prg-oracle.yaml"), REPO)

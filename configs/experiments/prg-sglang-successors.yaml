@@ -19,7 +19,7 @@ models:
     base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
     api_key_env: YUKA_API_KEY
     api_format: openai_chat_completions
-    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 8192, input_cost_per_token: 0.0, output_cost_per_token: 0.0}
+    model_info: {max_tokens: 65536, max_input_tokens: 57344, max_output_tokens: 8192, input_cost_per_token: 0.0, output_cost_per_token: 0.0}   # prg serves context-length 65536 (configs/serving/prg-rtx5090-sglang.yaml)
 agents:
   - name: terminus-2
     label: terminus2
