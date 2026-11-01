@@ -65,3 +65,40 @@ def write_fake_trial(root: Path, *, job="exp__mswea__qwen__vanilla", trial="txnl
     (tdir / "config.json").write_text(json.dumps({"task": {"path": str(task_path) if task_path else None}, "agent": {"name": agent, "model_name": model}}))
     (tdir / "trial.log").write_text("")
     return tdir
+
+
+def make_ctrf(passed: int, failed_names=(), passed_names=()):
+    """Minimal CTRF report as pytest-ctrf writes it for Harbor Hub / Terminal-Bench verifiers."""
+    tests = [{"name": n, "status": "passed", "duration": 1} for n in passed_names] + \
+            [{"name": n, "status": "failed", "duration": 1, "message": "AssertionError"} for n in failed_names]
+    return {"results": {"tool": {"name": "pytest"},
+                        "summary": {"tests": passed + len(failed_names), "passed": passed, "failed": len(failed_names),
+                                    "pending": 0, "skipped": 0, "other": 0, "start": 0, "stop": 1},
+                        "tests": tests}}
+
+
+def write_fake_hub_trial(root: Path, *, job="hub__mswea__qwen__vanilla", trial="session-window-debug__abc",
+                         task_name="terminal-bench/terminal-bench-cpu-only/session-window-debug", reward=0,
+                         ctrf=None, app_files=None, trajectory=None, agent="mini-swe-agent", model="openai/qwen"):
+    """A single-step Harbor Hub trial: ``reward.txt`` + ``ctrf.json`` in ``verifier/``, the agent's working
+    directory collected under ``artifacts/app/``, no ``step_results`` and no workspace artifact."""
+    tdir = root / job / trial
+    (tdir / "agent").mkdir(parents=True)
+    (tdir / "verifier").mkdir(parents=True)
+    (tdir / "verifier" / "reward.txt").write_text(f"{reward}\n")
+    if ctrf is not None:
+        (tdir / "verifier" / "ctrf.json").write_text(json.dumps(ctrf))
+    for rel, content in (app_files or {}).items():
+        (tdir / "artifacts" / "app" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tdir / "artifacts" / "app" / rel).write_text(content)
+    if trajectory is not None:
+        (tdir / "agent" / "trajectory.json").write_text(json.dumps(trajectory))
+    results = {"task_name": task_name, "trial_name": trial, "agent_info": {"name": agent, "version": "1", "model_info": {"name": model}},
+               "verifier_result": {"rewards": {"reward": reward}},
+               "agent_result": {"n_input_tokens": 5000, "n_cache_tokens": 0, "n_output_tokens": 500, "cost_usd": 0.0},
+               "agent_execution": {"started_at": "2026-11-01T00:00:00Z", "finished_at": "2026-11-01T00:10:00Z"},
+               "started_at": "2026-11-01T00:00:00Z", "finished_at": "2026-11-01T00:12:00Z"}
+    (tdir / "result.json").write_text(json.dumps(results))
+    (tdir / "config.json").write_text(json.dumps({"task": {"path": None}, "agent": {"name": agent, "model_name": model}}))
+    (tdir / "trial.log").write_text("")
+    return tdir

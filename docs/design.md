@@ -160,10 +160,20 @@ Column families:
   names differ), `api_missing` (list) and `api_extra_count`. Derived (hand-off) tasks are
   compared with the chain's reference for the same step name.
 * outcome: `reward` (strict: new tests all pass and no regression), `step_pass`, `step_pass_frac`,
-  `regression_pass_frac`, `failed_tests` (ids parsed from the verifier's JUnit XML) and
-  `n_failed_tests`. The report's "most frequently failed hidden tests" table marks a test
+  `regression_pass_frac`, `tests_total`, `tests_passed`, `failed_tests` (ids parsed from the
+  verifier's JUnit XML, or from `verifier/ctrf.json` when there is no XML) and `n_failed_tests`.
+  `outcome_source` says where the pass fractions came from: `rewards` (Yuka verifiers put them
+  in Harbor's rewards via `reward.json`), `reward.json` (read from the verifier dir), `ctrf`
+  (derived from a CTRF summary: `step_pass_frac = passed / tests`, `step_pass = all passed`, no
+  `regression_pass_frac`, as written by Harbor Hub / Terminal-Bench verifiers) or empty.
+  The report's "most frequently failed hidden tests" table marks a test
   failed by every cell with `check spec`: in pilot 1 that pattern exposed four ambiguous
   instructions rather than agent failures, so read it before interpreting rewards.
+* `workspace` / `workspace_source`: the directory the `code_*`, `ref_*` and `hyg_*` metrics were
+  computed on: `artifact:workspace` (Yuka's declared `/app -> workspace` artifact) or
+  `artifact:app` (Harbor's default collection of the agent's working directory, the fallback for
+  Hub tasks that declare no artifact); empty when neither was collected, in which case the code
+  metrics are empty too. Reference-distance metrics stay empty for tasks without a chain reference.
 * `delta_*`: change of key `code_*` metrics versus the step's baseline (`DELTA_METRICS` in
   `run.py`: complexity, MI, SLOC, duplication, functions, security hits, dependencies, public
   symbols, cognitive total, defensive statements, magic numbers, third-party imports, fan-out).

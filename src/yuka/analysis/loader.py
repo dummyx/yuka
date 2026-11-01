@@ -20,6 +20,8 @@ class StepRecord:
     agent_dir: Path | None = None
     verifier_dir: Path | None = None
     workspace: Path | None = None
+    workspace_source: str | None = None  # artifact:workspace | artifact:app | None
+    outcome_source: str | None = None  # rewards | reward.json | ctrf | None (where the pass fractions came from)
     exception: str | None = None
     agent_seconds: float | None = None
     verifier_seconds: float | None = None
@@ -33,6 +35,16 @@ class StepRecord:
         return self.rewards.get("reward")
 
     @property
+    def tests_total(self) -> int | None:
+        value = self.rewards.get("tests_total")
+        return int(value) if value is not None else None
+
+    @property
+    def tests_passed(self) -> int | None:
+        value = self.rewards.get("tests_passed")
+        return int(value) if value is not None else None
+
+    @property
     def trajectory_path(self) -> Path | None:
         if self.agent_dir and (self.agent_dir / "trajectory.json").exists():
             return self.agent_dir / "trajectory.json"
@@ -43,12 +55,15 @@ class StepRecord:
         return read_json(path) if path else None
 
     def failed_tests(self) -> list[str]:
-        """Names of failing/erroring hidden tests, parsed from JUnit XML in the verifier dir."""
+        """Names of failing/erroring hidden tests, parsed from JUnit XML (Yuka verifiers) or
+        ``ctrf.json`` (Harbor Hub / Terminal-Bench verifiers) in the verifier dir."""
         if not self.verifier_dir or not self.verifier_dir.is_dir():
             return []
         out: set[str] = set()
         for xml in sorted(self.verifier_dir.glob("*.xml")):
             out.update(parse_junit_failures(xml))
+        if not out:
+            out.update(parse_ctrf_failures(self.verifier_dir / "ctrf.json"))
         return sorted(out)
 
 
@@ -106,6 +121,92 @@ def parse_junit_failures(path: Path) -> list[str]:
         module = (case.get("classname") or "").split(".")[-1]
         out.append(f"{module}::{name}" if module else name)
     return out
+
+
+def read_ctrf(path: Path) -> dict[str, Any] | None:
+    """Return the ``results`` object of a CTRF (Common Test Report Format) JSON file, or None."""
+    data = read_json(path)
+    if not isinstance(data, dict):
+        return None
+    results = data.get("results", data)
+    return results if isinstance(results, dict) and isinstance(results.get("summary"), dict) else None
+
+
+def ctrf_rewards(path: Path) -> dict[str, float | int]:
+    """Derive Yuka-style pass fractions from a CTRF summary (``summary.tests`` / ``summary.passed``).
+
+    ``regression_pass_frac`` is deliberately absent: single-step verifiers have no regression suite.
+    """
+    results = read_ctrf(path)
+    if not results:
+        return {}
+    summary = results["summary"]
+    try:
+        tests = int(summary.get("tests") or 0)
+        passed = int(summary.get("passed") or 0)
+    except (TypeError, ValueError):
+        return {}
+    return {"tests_total": tests, "tests_passed": passed,
+            "step_pass_frac": (passed / tests) if tests else 0.0,
+            "step_pass": int(passed == tests and tests > 0)}
+
+
+def _ctrf_test_id(name: str) -> str:
+    """``tests/test_x.py::test_a[1]`` -> ``test_x::test_a[1]`` so ids line up with the JUnit form."""
+    name = " ".join(name.split())
+    if "::" in name:
+        module, _, rest = name.partition("::")
+        module = module.replace("\\", "/").split("/")[-1]
+        if module.endswith(".py"):
+            module = module[:-3]
+        return f"{module}::{rest}" if module else rest
+    return name
+
+
+def parse_ctrf_failures(path: Path) -> list[str]:
+    """Return ids of test cases with status ``failed`` in a CTRF JSON file."""
+    results = read_ctrf(path)
+    if not results:
+        return []
+    out: list[str] = []
+    for case in results.get("tests") or []:
+        if isinstance(case, dict) and case.get("status") == "failed" and case.get("name"):
+            out.append(_ctrf_test_id(str(case["name"])))
+    return out
+
+
+def resolve_outcome(rewards: dict[str, Any], verifier_dir: Path | None) -> tuple[dict[str, float | int], str | None]:
+    """Fill in pass fractions for a step and say where they came from.
+
+    Yuka's verifiers put ``step_pass_frac`` etc. straight into Harbor's rewards; Hub tasks (e.g.
+    Terminal-Bench) only write ``reward.txt`` plus a CTRF report, so derive the fractions from
+    ``verifier/ctrf.json`` when the rewards lack them.
+    """
+    rewards = dict(rewards)
+    if "step_pass_frac" in rewards:
+        return rewards, "rewards"
+    if not verifier_dir:
+        return rewards, None
+    reward_json = read_json(verifier_dir / "reward.json")
+    if isinstance(reward_json, dict) and "step_pass_frac" in reward_json:
+        for k, v in reward_json.items():
+            rewards.setdefault(k, v)
+        return rewards, "reward.json"
+    derived = ctrf_rewards(verifier_dir / "ctrf.json")
+    if derived:
+        for k, v in derived.items():
+            rewards.setdefault(k, v)
+        return rewards, "ctrf"
+    return rewards, None
+
+
+def resolve_workspace(artifacts_dir: Path) -> tuple[Path | None, str | None]:
+    """Prefer Yuka's declared ``workspace`` artifact; fall back to Harbor's ``app`` collection of the agent's working dir."""
+    for name in ("workspace", "app"):
+        candidate = Path(artifacts_dir) / name
+        if candidate.is_dir():
+            return candidate, f"artifact:{name}"
+    return None, None
 
 
 def result_path(trial_dir: Path) -> Path:
@@ -204,22 +305,25 @@ def load_trial(trial_dir: Path, *, manifest_cells: dict[str, dict] | None = None
         for i, sr in enumerate(step_results):
             name = sr["step_name"]
             sdir = trial_dir / "steps" / name
-            ws = sdir / "artifacts" / "workspace"
+            verifier_dir = sdir / "verifier" if (sdir / "verifier").exists() else None
+            step_rewards, outcome_source = resolve_outcome((sr.get("verifier_result") or {}).get("rewards") or {}, verifier_dir)
+            ws, ws_source = resolve_workspace(sdir / "artifacts")
             steps.append(StepRecord(
-                name=name, index=i, rewards=dict((sr.get("verifier_result") or {}).get("rewards") or {}),
+                name=name, index=i, rewards=step_rewards,
                 agent_dir=sdir / "agent" if (sdir / "agent").exists() else None,
-                verifier_dir=sdir / "verifier" if (sdir / "verifier").exists() else None,
-                workspace=ws if ws.is_dir() else None, exception=_exc(sr.get("exception_info")),
+                verifier_dir=verifier_dir, workspace=ws, workspace_source=ws_source, outcome_source=outcome_source,
+                exception=_exc(sr.get("exception_info")),
                 agent_seconds=_seconds(sr.get("agent_execution")), verifier_seconds=_seconds(sr.get("verifier")),
                 **_agent_ctx(sr.get("agent_result")),
             ))
     else:
-        ws = trial_dir / "artifacts" / "workspace"
+        verifier_dir = trial_dir / "verifier" if (trial_dir / "verifier").exists() else None
+        step_rewards, outcome_source = resolve_outcome((results.get("verifier_result") or {}).get("rewards") or {}, verifier_dir)
+        ws, ws_source = resolve_workspace(trial_dir / "artifacts")
         steps.append(StepRecord(
-            name="main", index=0, rewards=dict((results.get("verifier_result") or {}).get("rewards") or {}),
+            name="main", index=0, rewards=step_rewards,
             agent_dir=trial_dir / "agent" if (trial_dir / "agent").exists() else None,
-            verifier_dir=trial_dir / "verifier" if (trial_dir / "verifier").exists() else None,
-            workspace=ws if ws.is_dir() else None, exception=None,
+            verifier_dir=verifier_dir, workspace=ws, workspace_source=ws_source, outcome_source=outcome_source, exception=None,
             agent_seconds=_seconds(results.get("agent_execution")), verifier_seconds=_seconds(results.get("verifier")),
             **_agent_ctx(results.get("agent_result")),
         ))

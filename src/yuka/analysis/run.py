@@ -75,10 +75,11 @@ def analyse_step(trial: TrialRecord, step: StepRecord, chain_roots: list[Path], 
         "predecessor_label": trial.predecessor_label, "predecessor_trial": (trial.handoff or {}).get("predecessor", {}).get("trial_name"),
         "boundary": (trial.handoff or {}).get("boundary"), "step": step.name, "step_index": step.index,
         "reward": step.reward, "step_pass": step.rewards.get("step_pass"), "step_pass_frac": step.rewards.get("step_pass_frac"),
-        "regression_pass_frac": step.rewards.get("regression_pass_frac"), "exception": step.exception or trial.exception,
+        "regression_pass_frac": step.rewards.get("regression_pass_frac"), "tests_total": step.tests_total,
+        "tests_passed": step.tests_passed, "outcome_source": step.outcome_source, "exception": step.exception or trial.exception,
         "agent_seconds": step.agent_seconds, "verifier_seconds": step.verifier_seconds,
         "input_tokens": step.input_tokens, "cache_tokens": step.cache_tokens, "output_tokens": step.output_tokens, "cost_usd": step.cost_usd,
-        "workspace": str(step.workspace) if step.workspace else None,
+        "workspace": str(step.workspace) if step.workspace else None, "workspace_source": step.workspace_source,
     }
     failed = step.failed_tests()
     row["failed_tests"] = failed

@@ -42,18 +42,19 @@ Readings:
 ## What `yuka analyze` sees on Hub tasks
 
 `uv run yuka analyze jobs/prg-hub-tb__mswea__qwen3.8-27b__vanilla --task-root datasets/terminal-bench-cpu-only --no-tools`
-(prg, `analysis/hub-tb/`):
+(prg, `analysis/hub-tb/`). The first pass left the near-miss and code columns blank, because
+Terminal-Bench verifiers write `verifier/ctrf.json` instead of Yuka's `reward.json` and the tasks
+declare no `/app -> workspace` artifact. The loader now derives pass fractions and failing test
+names from CTRF (`outcome_source = ctrf`) and falls back to Harbor's `artifacts/app` snapshot
+(`workspace_source = artifact:app`); the re-run gives:
 
 | layer | result |
 |---|---|
 | outcome | 6 trials, mean reward 0, 4 with exceptions, mean 636k tokens and 628 agent-seconds per trial |
-| trajectory | loads: 16.8 agent steps on average, rework ratio 1.11, error rate 0.13, no test runs detected, one overclaim flag (html-js-filter claimed progress right before the context overflow) |
-| near misses | empty: Terminal-Bench verifiers write `verifier/ctrf.json` (e.g. 93 / 97 for wal-recovery-ordering), not Yuka's `reward.json` with `step_pass_frac` |
-| code quality, design, reference distance | empty: Hub tasks do not declare Yuka's `/app -> workspace` artifact, so no workspace snapshot is collected, and there is no cumulative reference solution to compare against |
-
-Two small loader changes would close most of this gap: read `ctrf.json` summaries as a fallback
-for pass fractions, and let the experiment config add the workspace artifact (or snapshot the
-agent container's working directory) for tasks that do not declare it.
+| near misses | mean step pass fraction 0.378 (wal-recovery-ordering 0.96, html-js-filter 0.50, session-window-debug 0.43, interleaved-vigenere 0.33, production-planning 0.05, sound-change-cascade 0); every failing hidden test is listed per task |
+| trajectory | 16.8 agent steps on average, rework ratio 1.11, error rate 0.13, no test runs detected, one overclaim flag (html-js-filter claimed progress right before the context overflow) |
+| code quality and design | available for the three trials that left Python in `/app` (wal-recovery-ordering 586 SLOC, html-js-filter 396, session-window-debug 253): cyclomatic 3.2, cognitive 2.9 per function, maintainability index 55, LCOM4 1.0, defensive density 0.7, one swallowed exception; the other three wrote nothing or not in Python |
+| reference distance | not applicable: Hub tasks have no cumulative reference solution |
 
 Conclusion: Hub tasks are usable as a single-step external check of scaffolds and models, with
 the context-length and output-cap settings corrected. They do not provide chains, so the
