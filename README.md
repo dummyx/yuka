@@ -105,6 +105,12 @@ node_q models only) confirms the 27B as a solver of both chains under both scaff
 (Terminus-2 with a third of the tokens) and shows the 9B/4B passing only a chain's first step,
 in 1–2 of 3 attempts. Getting there cost five cluster-specific lessons, each now a guard in the
 code (free port + identity check, tool-call probe, Lustre staging, exec budget, CPU rehearsal).
+The first strategy pass (2026-11-02, `tsubame-strat.yaml`, `docs/examples/tsubame-strat-report.md`:
+mini-swe-agent × four prompting strategies × four chains, 27B) is only partly valid: 13 of 48
+chain steps hit the 30-min agent timeout on the two new chains, and a timed-out step's agent
+turned out to survive into the next step of its chain (Harbor cancels the coroutine, not the
+sandboxed process), invalidating 8 later steps. The wrapper now kills the agent on cancellation
+and caps one reply at 16k tokens; the pass is to be rerun with more time per step.
 
 Pilot 1 on `prg` (2026-10-28, `scripts/prg/pilot.sh`: 2 agents × {vanilla, plan-first} on both
 chains, then hand-off compile and successor runs) completed end to end, 24 trials / 48 steps

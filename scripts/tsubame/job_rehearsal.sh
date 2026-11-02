@@ -68,7 +68,8 @@ check_cell() {   # $1 job name, $2 "rewards" to also require every reward == 1
   done
   if [ "${2:-}" = "rewards" ]; then
     n_missing=0; for s in "$dir"/*/steps/*/; do [ -d "$s" ] && [ ! -f "$s/verifier/reward.json" ] && n_missing=$((n_missing+1)); done
-    n_bad=$(cat "$dir"/*/verifier/reward.json "$dir"/*/steps/*/verifier/reward.json 2>/dev/null | grep -vc '"reward": 1')
+    # one grep per file: reward.json has no trailing newline, so `cat ... | grep -vc` would see one line
+    n_bad=0; for r in "$dir"/*/verifier/reward.json "$dir"/*/steps/*/verifier/reward.json; do [ -f "$r" ] && ! grep -q '"reward": 1' "$r" && n_bad=$((n_bad+1)); done
     [ "$n_missing" -eq 0 ] && [ "$n_bad" -eq 0 ] && pass "$job: every step rewarded 1" || fail "$job: $n_missing steps without reward, $n_bad rewards != 1"
   fi
   grep -l "Not a directory\|Permission denied" "$dir"/*/trial.log 2>/dev/null | wc -l | { read -r n; [ "$n" -eq 0 ] && pass "$job: no staging/sandbox-start failures in trial logs" || fail "$job: $n trial logs with staging/sandbox-start failures"; }

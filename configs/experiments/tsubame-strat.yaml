@@ -1,0 +1,41 @@
+# Strategy pass on TSUBAME 4.0 (planned 2026-11-01): one model (Qwen3.8-27B-FP8, the strongest
+# node_q model), one scaffold (mini-swe-agent, the one whose output the strategies can move:
+# Terminus-2 · 27B already scores 1.0 on both old chains), the four prompting strategies, all four
+# chains and the hello-yuka canary, one attempt per task. 4 cells x 5 tasks = 20 trials, 16 of
+# them three-step chains. The cells run concurrently in one node_q allocation sharing the server
+# (job_harbor.sh), so keep --n-concurrent at 2: 8 trials in flight, as in the repeat pass.
+#   YUKA_MODEL_LABEL=qwen3.8-27b-fp8 uv run yuka matrix configs/experiments/tsubame-strat.yaml \
+#       --out configs/harbor/generated/tsubame-strat-qwen3.8-27b-fp8
+#   uv run yuka tsubame plan configs/harbor/generated/tsubame-strat-qwen3.8-27b-fp8/manifest.json \
+#       --out build/qsub/tsubame-strat --model-env configs/tsubame/models/qwen3.8-27b-fp8.env \
+#       --walltime 02:30:00 --n-concurrent 2
+# ${VAR} values come from configs/tsubame.env + the model env (sourced by the job script before `yuka matrix`).
+name: tsubame-strat
+description: TSUBAME strategy pass - mini-swe-agent x {vanilla, plan-first, tdd, maintainer} on all four chains, Qwen3.8-27B-FP8 served in-allocation.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-1}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-2}
+timeout_multiplier: 1.0
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}   # keep bind-paths (/etc/hosts etc.); Harbor's default also drops them
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/chains
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 0.0}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix   # skips the in-sandbox install (pre-baked in yuka-base:0.2)
+    kwargs: {version: "2.4.6", cost_limit: "0", max_tokens: 16384, config: {agent: {step_limit: 60}}}   # max_tokens caps one reply (reasoning included): a 33k-token think ate 16 min of a 30-min step on 2026-11-02
+strategies: [vanilla, plan-first, tdd, maintainer]

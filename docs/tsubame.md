@@ -163,10 +163,13 @@ vLLM image and downloads the model weights (compute nodes have internet):
 
 ```bash
 ssh prg 'cd ~/yuka-bench && uv run yuka images build'                   # yuka-base:0.2 + yuka-task-*
-# cronspec and jpatch (added 2026-11-01) have no SIF on the cluster yet; cronspec's image installs
-# tzdata on top of the base, so it must be rebuilt and relayed before any run that includes it.
-bash scripts/images/relay_to_tsubame.sh                                 # all yuka-task-* images, or name some
-ssh tsubame 'cd ~/yuka && qsub -g tga-aca-bench scripts/tsubame/job_build_sifs.sh'   # cpu_16, ≤ 2 h, ~0.1 pt
+# cronspec and jpatch (added 2026-11-01): images rebuilt, tarballs relayed and SIFs built on
+# 2026-11-01 (job 9224452: 46 s on cpu_16 with a 30-min request, 0.02 pt deducted at submission,
+# settles to ≈0.007). All four chains are materialised against $SIF_DIR in ~/yuka/build/tasks/chains.
+# For a new or changed chain: relay its image, then rerun the job; with the vLLM image and weights
+# already staged it only converts new tarballs, so request 30 min, not the script's 2 h default.
+bash scripts/images/relay_to_tsubame.sh yuka-task-cronspec:latest yuka-task-jpatch:latest   # or no args: every yuka-task-* image
+ssh tsubame 'cd ~/yuka && qsub -g tga-aca-bench -l h_rt=00:30:00 scripts/tsubame/job_build_sifs.sh'   # cpu_16, ≈0.01 pt
 ```
 
 Idempotent: existing SIFs and weights are skipped (`-v REBUILD_SIFS=1`, `-v REDOWNLOAD_MODEL=1`,
@@ -194,7 +197,8 @@ uv run yuka tasks materialize tasks/derived/pilot --out build/tasks/derived-pilo
   `t4-user-info group point` ledger first shows the deduction made at submission, which matched
   factor × 0.8 × requested exactly (0.60 pt per 3-h node_q job: 1.80 after three, 3.00 after
   five on 2026-10-30), and settles to the actual-time figure later; the five repeat-pass jobs
-  should settle at ≈1.14 pt, i.e. ≈1.9 pt returns (to verify against the balance of 153.44).
+  should settle at ≈1.14 pt, i.e. ≈1.9 pt returns. Verified 2026-11-01: the ledger showed 0.02
+  deducted and a balance of 155.28 (153.42 + 1.86 returned), so settlement happens within a day.
 * **CPU rehearsal before GPU runs.** Anything that touches the singularity backend, Harbor's
   multi-step handling or the job scripts is first exercised with no model at all: the oracle agent
   on a full chain and the slow-exec check (`configs/experiments/tsubame-rehearsal.yaml`), on the
@@ -228,6 +232,10 @@ trials, 90 steps, all rewarded 1, no exception, confirming the Lustre staging fi
 Second run (2026-10-31, job 9211908, cpu_4, 13.8 min, 0.01 pt): all checks PASS, including the
 660 s exec (two trials, no exception). The gate is in place; run it after any change to Harbor,
 Apptainer, the SIFs or the staging path, and before each new GPU matrix.
+Third run (2026-11-01, job 9224483, 15 min) with cronspec and jpatch in the oracle part: PASS.
+Checking it by hand showed that `reward.json` has no trailing newline, so the script's
+`cat … | grep -vc '"reward": 1'` saw one concatenated line and could never count a 0; the check
+now greps each file (verified on the job's 65 files).
 
 ## First model runs (`configs/experiments/tsubame-smoke.yaml`)
 
@@ -299,6 +307,67 @@ three (and partly truncation). The 9B and 4B get the first step of a chain somet
 later steps never, under either scaffold, so "near miss" in the first pass was the optimistic
 reading of one sample. Cost: five node_q jobs, 4.35 h wall-clock (≈1.1 pt by the charging rule).
 
+### Strategy pass (planned 2026-11-01, `configs/experiments/tsubame-strat.yaml`)
+
+The first run of the benchmark's own axis: mini-swe-agent × {vanilla, plan-first, tdd,
+maintainer} × all four chains (ratelimit, txnledger, cronspec, jpatch) + the hello-yuka canary,
+Qwen3.8-27B-FP8 only, one attempt. 4 cells × 5 tasks = 20 trials in one node_q allocation; the
+cells run concurrently against the shared server, so `--n-concurrent 2` keeps 8 trials in flight
+as in the repeat pass. Plan generated on the login node (paths in the generated configs are the
+cluster's):
+
+```bash
+YUKA_MODEL_LABEL=qwen3.8-27b-fp8 uv run yuka matrix configs/experiments/tsubame-strat.yaml \
+    --out configs/harbor/generated/tsubame-strat-qwen3.8-27b-fp8
+uv run yuka tsubame plan configs/harbor/generated/tsubame-strat-qwen3.8-27b-fp8/manifest.json \
+    --out build/qsub/tsubame-strat --model-env configs/tsubame/models/qwen3.8-27b-fp8.env \
+    --walltime 02:30:00 --n-concurrent 2
+```
+
+Estimate from the repeat pass (≈23 min per 9-trial cell at 4 concurrent, 6 min server start):
+≈1.5 h wall-clock, 0.25 × (0.7 × 1.5 + 0.1 × 2.5) ≈ 0.33 pt; a full 2.5 h costs 0.5 pt. Gate:
+`job_rehearsal.sh` rerun after the two new SIFs landed (2026-11-01, job 9224483, cpu_4, 15 min,
+≈0.01 pt): all checks PASS; the oracle part now covers all four chains, 25 trials, 65 step
+rewards all 1 (15 per chain, 5 hello-yuka), no exception, and the 660 s exec survived. The
+strategy pass was submitted on 2026-11-02 as job 9229517 (node_q, `h_rt=02:30:00`). It ran
+10:15–12:44 on r19n8 (2 h 29 min of the 2 h 30 min request; 0.53 pt deducted, ≈0.50 pt by the
+charging rule); the login nodes went into emergency maintenance at 12:00 the same day (≈75 min,
+compute jobs unaffected), so the post-job check waited for them to return.
+
+**Result: the run is only partly valid** (full write-up: `docs/examples/tsubame-strat-report.md`).
+All 20 trials finished, no step lacks a reward, but 13 of the 48 chain steps hit the 1800 s agent
+timeout (zones of cronspec in all four cells; jpatch steps in all four; ratelimit/keyed twice), and
+the post-mortem found that **a timed-out step's agent keeps running into the next step**: Harbor's
+`asyncio.wait_for` cancels the awaiting coroutine only, while the exec server inside the sandbox
+keeps `timeout 7200 bash -c "mini-swe-agent …"` alive, so the zombie kept editing `/app` during
+the next step of the same chain and overwrote that step's trajectory file (plan-first cronspec:
+the zones directory holds the schedule agent's trajectory, running until 02:20 UTC inside the
+zones window 02:06–02:36). Eight later steps ran with a zombie predecessor and are invalid:
+
+| strategy | chain steps | timed out | ran with a zombie predecessor | clean steps passed | clean and not timed out | hello-yuka |
+|---|---|---|---|---|---|---|
+| vanilla | 12 | 2 | 2 (jpatch diff, merge) | 9/10 | 8/8 | 1 |
+| plan-first | 12 | 4 | 2 (cronspec zones, jpatch merge) | 8/10 | 7/8 | 1 |
+| tdd | 12 | 3 | 2 (jpatch merge, ratelimit hardening) | 7/10 | 6/7 | 1 |
+| maintainer | 12 | 4 | 2 (jpatch merge, ratelimit hardening) | 9/10 | 7/7 | 0 |
+
+Why the steps timed out: the 27B is a reasoning model and the harder chains make it think
+longer. Mean 55 s and 1655 output tokens per model call (repeat pass: 22 s, 1164) with prompts
+twice as long; cronspec/zones 116 s and 3439 output tokens per call, one vanilla reply of 33,338
+tokens took 16 min of the 30-min step. The server was decode-bound at 280–320 output tok/s with
+8–13 running requests (KV cache up to 88 %, no preemption), i.e. ≈30 tok/s per stream. Fixes in
+the repo: `MiniSweAgentMcpFix.run` kills the agent's process groups in the sandbox when Harbor
+cancels the step (verified in the yuka-base image on prg), and the mini-swe-agent cells carry
+`max_tokens: 16384` (one reply, reasoning included). The oracle rehearsal cannot catch the zombie
+(the oracle never times out); a rehearsal cell with a deliberately timing-out agent is still to
+be written. Readings that survive on the clean steps: the maintainer prompt made the agent add
+input validation to hello-yuka (`fizzbuzz(0)` raises instead of returning `[]`), the only canary
+miss so far; tdd lost ratelimit/bucket and keyed on one hidden test each; plan-first lost
+cronspec/parse on `test_invalid_fields[*/]`. A rerun with the two fixes is needed before any
+strategy comparison; with 1800 s steps and 8 trials in flight it will time out again on cronspec
+and jpatch, so either `timeout_multiplier: 2.0` (3600 s steps, `h_rt` ≈4 h, ≈0.7 pt) or 4 trials
+in flight (`--n-concurrent 1`, same wall-clock order) has to come with it.
+
 ## Full runs
 
 One Harbor job (= one matrix cell) per allocation. The job script runs
@@ -334,6 +403,18 @@ one H100 and reserve `node_f` for the MoE.
   declaring a `WORKDIR` that exists in the image (see `tasks/dev/hello-public/environment/`),
   or an image that contains `/app`. Verified on 2026-10-28: a `python:3.12-slim` task failed
   with `chdir /app: no such file or directory` until the Dockerfile was added.
+
+* **Agent timeouts leave zombies in shared environments.** Harbor's trial wraps the agent's
+  `run()` in `asyncio.wait_for` and raises `AgentTimeoutError`, but the exec already sent to the
+  singularity exec server keeps running (`timeout --signal=TERM <timeout_sec> bash -c …`, with
+  `timeout_sec` = the agent's exec budget, 7200 s for `MiniSweAgentMcpFix`). In a multi-step
+  chain (`environment_mode = "shared"`) the next step starts while the previous agent is still
+  editing `/app` and writing its trajectory to the same path. Found 2026-11-02 (job 9229517,
+  8 of 48 chain steps affected). `MiniSweAgentMcpFix.run` now catches the cancellation and kills
+  every process group whose command line is the agent's (python3 `/proc` scan; no procps in the
+  images; mark base64-encoded so the killer's own wrapper does not match itself). Terminus-2
+  issues short tmux execs and is not affected the same way, but its tmux session also survives
+  a timeout; check before relying on it in chains.
 
 From Harbor issues #1712 (DNS stripped under `--containall`), #1713 (60 s health timeout),
 #3350 (600 s exec cap), #3351 (FUSE orphans) and PR #2950 (full Apptainer env with Slurm

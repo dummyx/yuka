@@ -69,3 +69,53 @@ def test_slow_exec_agent_passes_budget_and_fails_on_truncation():
     with pytest.raises(RuntimeError, match="cuts long execs short"):
         asyncio.run(agent.run("x", env, None))
     assert SlowExecAgent.name() == "slow-exec"
+
+
+def test_cancelled_step_kills_the_sandboxed_agent(monkeypatch):
+    # Harbor's agent timeout cancels the awaiting coroutine only; the exec server keeps the agent
+    # running inside the sandbox, into the chain's next step. The wrapper must kill it and re-raise.
+    from harbor.agents.installed.mini_swe_agent import MiniSweAgent
+
+    class Env(FakeEnv):
+        async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+            self.calls.append({"command": command, "timeout_sec": timeout_sec})
+            return SimpleNamespace(return_code=0, stdout="2 0\n", stderr="")
+
+    async def cancelled_run(self, instruction, environment, context):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(MiniSweAgent, "run", cancelled_run)
+    env = Env()
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(_agent().run("do it", env, context=None))
+    assert len(env.calls) == 1
+    kill = env.calls[0]
+    import base64
+
+    assert "python3 -c" in kill["command"] and "os.killpg" in kill["command"] and "SIGKILL" in kill["command"]
+    assert base64.b64encode(b"mini-swe-agent --yolo").decode() in kill["command"]
+    # the exec server wraps this command in `bash -c`; a literal mark there would make the killer
+    # match its own process group
+    assert "mini-swe-agent --yolo" not in kill["command"]
+    assert kill["timeout_sec"] == 30, "the kill must not inherit the 7200 s exec budget"
+
+
+def test_normal_run_does_not_kill_anything(monkeypatch):
+    from harbor.agents.installed.mini_swe_agent import MiniSweAgent
+
+    async def quiet_run(self, instruction, environment, context):
+        return None
+
+    monkeypatch.setattr(MiniSweAgent, "run", quiet_run)
+    env = FakeEnv()
+    asyncio.run(_agent().run("do it", env, context=None))
+    assert env.calls == []
+
+
+def test_kill_failure_is_logged_not_raised():
+    class BrokenEnv(FakeEnv):
+        async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+            raise RuntimeError("sandbox gone")
+
+    out = asyncio.run(_agent()._kill_agent_processes(BrokenEnv()))
+    assert out.startswith("error:")

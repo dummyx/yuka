@@ -27,7 +27,7 @@ agents:
   - name: mini-swe-agent
     label: mswea
     import_path: yuka.harbor.agents:MiniSweAgentMcpFix   # adds the `mcp` package LiteLLM needs
-    kwargs: {version: "2.4.6", cost_limit: "0", config: {agent: {step_limit: 80}}}
+    kwargs: {version: "2.4.6", cost_limit: "0", max_tokens: 16384, config: {agent: {step_limit: 80}}}   # max_tokens caps one reply (reasoning included): a 33k-token think ate 16 min of a 30-min step on 2026-11-02
   - name: openhands
   - name: terminus-2
     label: terminus2
