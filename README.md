@@ -2,8 +2,9 @@
 
 **Benchmark *ways of using* coding agents** — agent scaffold × open-weight model × usage
 strategy — with evaluation that goes beyond pass/fail: traditional code-quality metrics,
-trajectory metrics, and a novel **cross-agent / cross-model maintainability** matrix
-(can agent B extend what agent A wrote, compared with human-written code?). Built on the
+trajectory metrics, and a **cross-agent / cross-model maintainability** matrix (can agent B
+extend what agent A wrote, at what cost, compared with human-written code, and does the way
+A was told to work change that?). Built on the
 [Harbor](https://harborframework.com) framework; runs on Docker (`prg`) and on TSUBAME 4.0
 via Harbor's Singularity/Apptainer backend.
 
@@ -110,7 +111,8 @@ mini-swe-agent × four prompting strategies × four chains, 27B) is only partly 
 chain steps hit the 30-min agent timeout on the two new chains, and a timed-out step's agent
 turned out to survive into the next step of its chain (Harbor cancels the coroutine, not the
 sandboxed process), invalidating 8 later steps. The wrapper now kills the agent on cancellation
-and caps one reply at 16k tokens; the pass is to be rerun with more time per step.
+(a rehearsal cell with deliberate timeouts exercises that path) and caps one reply at 16k tokens;
+the pass is to be rerun with 60-min steps.
 
 Pilot 1 on `prg` (2026-10-28, `scripts/prg/pilot.sh`: 2 agents × {vanilla, plan-first} on both
 chains, then hand-off compile and successor runs) completed end to end, 24 trials / 48 steps

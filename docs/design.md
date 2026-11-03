@@ -19,9 +19,40 @@ Every cell is evaluated on four layers, all produced from the same Harbor trial 
 3. **Trajectory** – process metrics from Harbor's ATIF `trajectory.json`
    (`trajectory.py`): exploration before editing, edit/test cycles, rework, loops, errors,
    tokens, wall time, test-gaming and destructive-command signals, overclaiming.
-4. **Cross-agent maintainability** (novel) – how well *other* agents, the *same* agent in a
+4. **Cross-agent maintainability** – how well *other* agents, the *same* agent in a
    fresh session, and the agent in the *same* session can continue the work
-   (`handoff.py`, `maintainability.py`).
+   (`handoff.py`, `maintainability.py`). This layer carries the novelty claim; what it
+   claims, and what it only replicates, is stated next.
+
+## What Yuka claims (2026-11-03)
+
+Whether agent code is harder to maintain than human code is no longer an open question:
+CodeThread, ChainSWE, SWE-Maintain and BOBA-Bench have measured it on mined repositories,
+always with the same system writing and maintaining, and agree that once the inherited code
+passes its earlier tests the residual effect is a few points at most (`docs/related-work.md`
+§4). Yuka's claim is therefore not "agent code is less maintainable" but the **factorial**:
+who wrote the code, who maintains it, and how each was told to work, on reproducible
+open-weight stacks with repeated runs. Three pre-registered primary contrasts:
+
+1. **SelfBias**: does an agent continue its *own* finished code better than a different
+   agent does, in a fresh session with no memory? No study hands one agent's finished code
+   to another with a human control row.
+2. **Strategy → successor**: do the maintainer-contract, plan-first, self-review and TDD
+   strategies change what the *next* agent can do (`MaintGap`) and what it costs
+   (`CostTax`), independently of their effect on the predecessor's own pass rate?
+3. **Size asymmetry**: large open-weight writer / small maintainer and the reverse. Prior
+   nulls are for frontier writers; a 4B–27B writer may leave a residual code effect, and
+   the small-maintainer deployment pattern is unmeasured.
+
+Two secondary experiments: the **pass-anyway matrix** (hand-offs from failed predecessors;
+rescue rate and acceptance bias, extending SWE-Residual across agents) and
+**SessionCont − Maint(A→A)**, the value of session memory. The passing-prefix `MaintGap`
+itself is reported as a replication with the detectable effect stated, and the predictor
+table is exploratory (CodeThread and SWE-Maintain found the classic metrics do not
+predict). The four hand-written chains hold the task and hidden tests fixed while only the
+predecessor varies, which supports mechanism claims, not prevalence claims; the metrics
+survey (`docs/research/metrics-survey-2026-11.md`) gives the sample-size table and the
+measurement changes these contrasts need.
 
 ## Why Harbor, and which parts
 
@@ -98,17 +129,19 @@ Metrics (means over chain × boundary × attempt; `maintainability.py`):
 |---|---|---|
 | `Maint(P→S)` | successor S's reward on the hand-off step given P's code | the matrix |
 | `HumanBase(S)` | `Maint(human→S)` | control row |
-| `MaintGap(P)` | mean over S of `HumanBase(S) − Maint(P→S)` | how much harder P's code is to extend than the reference (CodeThread's gap, now per predecessor and across successors) |
+| `MaintGap(P)` | mean over S of `HumanBase(S) − Maint(P→S)` | how much harder P's code is to extend than the reference (CodeThread's gap, now per predecessor and across successors; expected to be small on passing prefixes, reported as a replication) |
 | `SelfBias(P)` | `Maint(P→P) − mean_{S≠P} Maint(P→S)` | idiosyncrasy: code only P can continue |
 | `Robustness(S)` | mean/std over P of `Maint(P→S)` | how sensitive a successor is to inherited code |
 | `CostTax(P→S)` | successor tokens / tokens on human code | the price of maintaining P's code even when it succeeds |
 | `SessionCont(A)` | reward of step k+1 inside A's own trial vs `Maint(A→A)` fresh | value of session memory vs the code alone |
-| predictors | Spearman between P's step-k code metrics and mean successor reward | which quality metrics actually predict maintainability |
+| predictors | Spearman between P's step-k code metrics and mean successor reward | exploratory: CodeThread and SWE-Maintain found the classic metrics do not predict |
 
 Conditioning: by default only predecessors whose hand-off step passed (`reward ≥ 1`) are
 compiled (`--min-reward`), mirroring CodeThread/ChainSWE's "resolved predecessor" filter;
-the `SessionCont` numbers include all chain trials. Repeats (`n_attempts ≥ 3`) are mandatory:
-run-to-run variance in agent benchmarks exceeds many between-cell differences.
+a second derived set compiled with `--min-reward -1` gives the pass-anyway matrix (rescue
+rate, acceptance bias). The `SessionCont` numbers include all chain trials. Repeats
+(`n_attempts ≥ 3`) are mandatory: run-to-run variance in agent benchmarks exceeds many
+between-cell differences.
 
 ## Analysis outputs (`yuka analyze`)
 
@@ -207,7 +240,7 @@ src/yuka/
   serving.py       `yuka serve`: SGLang/vLLM server lifecycle (native venv or Apptainer), API key, readiness
   cli.py           `yuka` CLI
   analysis/        loader, trajectory, code, hygiene, maintainability, stats, report, run
-  harbor/          dataset metric.py, job plugin, agent variants (agents.py: mini-swe-agent + mcp fix, exec budget, kill on step timeout)
+  harbor/          dataset metric.py, job plugin, agent variants (agents.py: mini-swe-agent + mcp fix, exec budget, kill on step timeout, modelless rehearsal agents)
 tasks/             datasets (see above)
 configs/           experiments/*.yaml, strategies/*.yaml + prompts, serving/*.yaml, generated Harbor configs
 serving/           hash-locked SGLang environment for the RTX 5090 host

@@ -1,8 +1,13 @@
 # Ideas and research questions
 
 The project's novelty claim is the **cross-agent maintainability** layer; everything else is
-careful engineering around existing substrates. This note brainstorms how to make that
-claim sharp, what to measure alongside it, and which follow-ups the infrastructure enables.
+careful engineering around existing substrates. Since 2026-11-03 the claim is stated as the
+factorial (who wrote × who maintains × how each was told to work, on open-weight models with
+repeats) rather than as "agent code is less maintainable", which CodeThread, ChainSWE,
+SWE-Maintain and BOBA-Bench have measured and found small on passing prefixes; see
+`docs/design.md` ("What Yuka claims") and `docs/related-work.md` §4. This note brainstorms
+how to make that claim sharp, what to measure alongside it, and which follow-ups the
+infrastructure enables.
 
 ## A. Sharpening the headline metric
 
@@ -15,7 +20,11 @@ claim sharp, what to measure alongside it, and which follow-ups the infrastructu
    open-weight models and for strategies that optimise for passing tests quickly;
    (H2) `SelfBias` is positive for most agents, i.e. agent code is "write-only" for others
    more than for itself; (H3) strategies aimed at the *next* developer (`maintainer`,
-   `self-review`) reduce `MaintGap` even when they do not raise step-1 pass rates.
+   `self-review`) reduce `MaintGap` even when they do not raise step-1 pass rates;
+   (H4) a small maintainer continues a large writer's code worse than the reverse.
+   H2–H4 are the pre-registered primary contrasts; H1's passing-prefix version is expected
+   to be a few points (SWE-Maintain: +2.7 pp [−0.5, +6.1] in the agent's favour on frontier
+   writers) and is reported as a replication.
 2. **Session vs. code.** Harbor's `--resume-trajectory` lets the same agent continue
    with its conversation intact; the derived task starts a fresh session on the same code.
    `SessionCont(A) − Maint(A→A)` is the value of memory; if it is large, "maintainability"
@@ -31,7 +40,10 @@ claim sharp, what to measure alongside it, and which follow-ups the infrastructu
 5. **Fix the denominator.** Only hand off from predecessors that passed (default), but
    also report the "pass-anyway" matrix: can a strong successor rescue a failed
    predecessor step while doing its own? That is the realistic "inherit a half-done PR"
-   scenario, and relates to the Handoff Debt/Tax line of work.
+   scenario, and relates to the Handoff Debt/Tax line of work. SWE-Residual (2610.25899)
+   shows this is the large effect (−20 to −54 pp, with 59–88% acceptance bias), so it is the
+   second experiment, not a side table: outcomes are rescue rate and acceptance bias per
+   (P, S).
 
 ## B. Which quality metrics predict maintainability?
 

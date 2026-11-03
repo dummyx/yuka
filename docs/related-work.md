@@ -1,9 +1,12 @@
-# Related work (as of 2026-10-28)
+# Related work (as of 2026-11-03)
 
 Synthesised from three fresh surveys in `docs/research/` (benchmarks landscape; code-quality
 and trajectory metrics; TSUBAME execution) and from the September 2026 landscape note of
 the earlier Yuka toolkit (`docs/research/prior-2026-09-coding-agent-landscape.md`). arXiv ids
 are given so claims can be checked; items the surveys could not verify are marked.
+Section 4 was rewritten on 2026-11-03 after the metrics survey
+(`docs/research/metrics-survey-2026-11.md`) and three October–November 2026 papers
+(SWE-Maintain, SWE-Residual, BOBA-Bench) changed what the maintainability layer can claim.
 
 ## 1. What coding-agent benchmarks measure today
 
@@ -99,8 +102,31 @@ factorial was found, and none on open-weight models.
 * **ChainSWE** (2607.02606): 100 chronological bug chains (304 bugs) — per-bug accuracy
   58.9% with the oracle prior state vs 36.5% when the agent builds on its own earlier fixes;
   ~48% of downstream failures are "chain errors"; memory barely helps.
-* **SWE-CI**: 100 tasks, EvoScore + zero-regression rate; only Claude Opus exceeds 0.5
-  zero-regression; LLM code beats humans on Pylint but trails on maintainability index.
+* **SWE-Maintain** (2610.14768, 10 Oct 2026): 100 three-event episodes mined from 50 Python
+  repositories, each later event run under *Developer-History* (human gold prefix) and
+  *Agent-History* (the same agent's own earlier change); 5 scaffolds × 2 models, one run per
+  cell. Agent-History loses 5.6 pp task resolution and 14.0 pp event resolution (current
+  plus earlier tests). But 68% of Agent-History events start from code that already fails
+  earlier tests; in the passing cohort, after removing pre-solved tasks, the difference is
+  +2.7 pp [−0.5, +6.1] in the agent's favour: "agent-written code that passes all earlier
+  tests imposes no measurable disadvantage". Effort on jointly resolved events: median log
+  token ratio +0.03 [−0.03, +0.08] (OpenHands ≈ +19%). Bayesian mixed models over six code
+  properties find none that predicts hindrance. Same system writes and maintains; cross-agent
+  and mixed human/agent histories are explicitly not studied.
+* **SWE-Residual** (2610.25899, 19 Oct 2026): the successor inherits a predecessor's *failed*
+  state (submitted as "complete" with hidden tests still failing). Five frontier agents lose
+  20.6–53.5 pp (DeepSWE tasks) and 20.6–34.9 pp (Terminal-Bench) against a clean start,
+  rankings reverse, and in 58.9–88.2% of failed runs the successor submits with exactly the
+  same tests failing ("acceptance bias").
+* **BOBA-Bench** (2611.02207, 1 Nov 2026): 280 chains × 20 consecutive requests, ten agents.
+  Single-request completion 95% vs chained 51%; the request after an unnoticed mistake fails
+  ≈2× as often; agents judge an implementation's correctness right 53% of the time; one
+  external "that's wrong" plus one repair round lifts chain completion to 59%. "Once
+  checked, agent code is nearly as good a base for later requests as human code."
+* **SWE-CI** (2603.03823): 100 tasks, EvoScore + zero-regression rate; only Claude Opus
+  exceeds 0.5 zero-regression. One reading of the paper reports that most models beat the
+  human oracle on Pylint while all trail on MI; another could not find that comparison in
+  v2. Unverified.
 * **SlopCodeBench / EvoClaw**: agents erode their *own* code across iterations (erosion in
   77% of trajectories; 2.3× more verbose than human repos; quality prompts cut initial slop
   but not the degradation rate). SWE-Chain, SWE-EVO and RoadmapBench are further
@@ -114,11 +140,45 @@ factorial was found, and none on open-weight models.
   edit safety; truck-factor/expertise models break under GenAI contributions (SBES 2025);
   self-preference bias of judges (above) is the evaluation-side analogue of the question.
 
-**Gap Yuka targets.** No found study measures an agent-A-writes → agent-B-maintains matrix
-with a human control row, across scaffolds, open-weight models and usage strategies; none
-reports outcome, trajectory, code quality and downstream maintainability jointly; and it is
-unknown which (if any) cheap quality metrics predict downstream maintainability, since the
-one study that checked (CodeThread) found the classic ones do not.
+**What is settled, and what Yuka targets (2026-11-03).** Whether agent code is harder to
+maintain *than human code* has now been measured four times (CodeThread, ChainSWE,
+SWE-Maintain, BOBA-Bench), always with the same system writing and maintaining. The answers
+converge: most of the penalty is inherited failure, and once the inherited code passes its
+earlier tests the residual effect is a few points at most. Which static metrics predict that
+residual has been tested twice (CodeThread; SWE-Maintain RQ3) with null results for the
+classic ones. Yuka does not lead with either question: the passing-prefix `MaintGap` is
+reported as a replication with its detectable effect stated, and the predictor table is
+exploratory.
+
+What no posted study does, as of this date:
+
+1. **Hand finished code from one agent to a *different* one, with a human control row.** All
+   four studies above are same-system; the cross-model studies (Handoff Debt, Handoff Tax,
+   HSC-Bench) transfer mid-trajectory state, not finished code. The matrix `Maint(P→S)`
+   separates `SelfBias(P)` (does an agent continue its own code better in a fresh session with
+   no memory?) from `Robustness(S)` (which successors are fragile to inherited code?); neither
+   has a measurement.
+2. **Manipulate the usage strategy and measure its effect on the *next* agent.** Context-file,
+   TDD and review-loop studies measure the strategy's own pass rate and cost; SlopCodeBench
+   finds quality prompts cut initial slop but not the erosion rate in self-continuation.
+   Whether maintainer-contract, plan-first, self-review or TDD prompting changes what another
+   agent can do afterwards, and what it costs (`CostTax`), is open.
+3. **Open-weight models of different sizes, in both directions.** Prior work is frontier API
+   models, one run per cell; SWE-Maintain's null is for GPT-5.6-class writers. Whether a
+   4B–27B writer leaves a residual code effect, and whether a small maintainer can continue a
+   large model's code (the cost-saving deployment pattern), is unmeasured.
+4. **Repeats and variance.** The four continuation studies run one attempt per cell and
+   none estimates run-to-run variance (Handoff Debt repeats 40 points three times), which "Identical Runs, Different Results" shows exceeds many
+   between-system differences. Yuka's ≥3 attempts, chain-clustered intervals and
+   pre-registered contrasts are part of the contribution, not overhead.
+5. **Cross-agent rescue.** SWE-Residual establishes the failed-inheritance effect and
+   acceptance bias for a successor continuing a predecessor's failed state. Whether a
+   *different* successor rescues better than the author does, and which strategies reduce
+   acceptance bias, is the cross-agent extension (the pass-anyway matrix).
+
+The four hand-written chains are the controlled complement to the mined benchmarks: the task
+and its hidden tests are held fixed and only the predecessor varies, which supports claims
+about mechanism (items 1–3), not about prevalence in real repositories.
 
 ## 5. HPC execution
 
