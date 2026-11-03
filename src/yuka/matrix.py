@@ -16,7 +16,7 @@ from .serving import expand as expand_env
 from .strategies import Strategy, find_strategy
 from .util import deep_merge, read_yaml, slugify, write_json, write_yaml
 
-MODELLESS_AGENTS = {"oracle", "nop", "slow-exec"}   # slow-exec: yuka.harbor.agents:SlowExecAgent (rehearsal)
+MODELLESS_AGENTS = {"oracle", "nop", "slow-exec", "zombie-rehearsal"}   # the last two: yuka.harbor.agents rehearsal agents
 
 
 class ModelSpec(BaseModel):
@@ -83,6 +83,7 @@ class ExperimentSpec(BaseModel):
     n_attempts: int = 1
     n_concurrent_trials: int = 4
     timeout_multiplier: float = 1.0
+    agent_timeout_multiplier: float | None = None   # Harbor: agent phase only (verifier/build keep timeout_multiplier)
     max_retries: int = 0
     quiet: bool = True
     environment: EnvironmentSpec = Field(default_factory=EnvironmentSpec)
@@ -169,6 +170,7 @@ def expand(spec: ExperimentSpec, repo_root: Path) -> list[JobCell]:
                 "n_attempts": spec.n_attempts,
                 "n_concurrent_trials": spec.n_concurrent_trials,
                 "timeout_multiplier": spec.timeout_multiplier,
+                **({"agent_timeout_multiplier": spec.agent_timeout_multiplier} if spec.agent_timeout_multiplier is not None else {}),
                 "quiet": spec.quiet,
                 "retry": {"max_retries": spec.max_retries},
                 "environment": {

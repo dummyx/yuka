@@ -1,0 +1,31 @@
+# CPU-only rehearsal, part 3: deliberate agent timeouts on one chain, no model. Harbor's agent
+# timeout only cancels the awaiting coroutine; on 2026-11-02 (job 9229517) the timed-out step's
+# mini-swe-agent lived on inside the shared chain sandbox and corrupted 8 of 48 steps. The oracle
+# rehearsal never times out, so it cannot see whether the kill-on-cancellation in
+# yuka.harbor.agents:MiniSweAgentMcpFix works on the backend in use. ZombieRehearsalAgent (a
+# subclass) starts a stand-in for the agent on every step - argv[0] carries the agent's command-line
+# mark, a sleeping child carries none - and waits until the agent timeout fires; the next step
+# counts what survived and writes it to steps/<step>/agent/zombies_left.txt. The check is every
+# count 0; every step records an AgentTimeoutError by design and rewards are meaningless.
+# agent_timeout_multiplier 0.1 makes the 1800 s chain step time out after 180 s (verifier and
+# build keep their timeouts); one trial on the smallest chain, three steps, ≈10 min.
+name: tsubame-rehearsal-zombie
+description: Deliberate agent timeouts on one chain (kill-on-cancellation check), no model.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: 1
+n_concurrent_trials: 1
+timeout_multiplier: 1.0
+agent_timeout_multiplier: ${YUKA_ZOMBIE_TIMEOUT_MULT:-0.1}
+environment:
+  type: ${SANDBOX_TYPE:-singularity}
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/chains
+    task_names: ["ratelimit"]
+agents:
+  - name: zombie-rehearsal
+    import_path: yuka.harbor.agents:ZombieRehearsalAgent
+strategies: [vanilla]

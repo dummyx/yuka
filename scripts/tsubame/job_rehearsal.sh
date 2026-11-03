@@ -7,12 +7,14 @@
 #$ -o logs/
 # CPU-only rehearsal of everything a model run depends on except the model server, run BEFORE any
 # GPU job that follows a change to the sandbox backend, the job scripts, Harbor or the tasks.
-# Each check prints "PASS ..." or "FAIL ..."; the job exits 1 if anything failed. ≈0.015 pt/h.
+# Each check prints "PASS ..." or "FAIL ..."; the job exits 1 if anything failed. ≈0.015 pt/h, ≈30 min.
 #   1. sandbox DNS, pre-baked mini-swe-agent toolchain, writable-overlay headroom (apptainer exec)
 #   2. Harbor's staging dir is NOT on XFS (fakeroot inode reuse) and /dev/shm is noexec here
 #   3. oracle on dev + both chains, 5 attempts (≈60 upload rounds): every step rewarded 1, no exception
 #   4. one 660 s exec (SlowExecAgent) survives: Harbor's singularity backend caps an exec at 600 s
 #      unless the agent passes timeout_sec (found the expensive way on 2026-10-30)
+#   5. deliberate agent timeouts on one chain (ZombieRehearsalAgent): the cancelled step's agent
+#      must be gone before the next step starts (8/48 steps corrupted by survivors on 2026-11-02)
 # History: the 2026-10-29 version of this script (oracle, 2 trials, 76 s) passed while 1, 3 and 4
 # were broken for real runs — too few upload rounds, nothing slow. Hence the repetitions here.
 set -uo pipefail
@@ -58,13 +60,28 @@ run_experiment() {   # $1 experiment yaml, $2 label
     echo "$job"
   done
 }
-check_cell() {   # $1 job name, $2 "rewards" to also require every reward == 1
+check_cell() {   # $1 job name, $2 "rewards" to also require every reward == 1, "zombies" for the timeout cell
   local job="$1" dir="$JOBS_DIR/$1" n_tr n_exc n_missing n_bad
+  if [ "${2:-}" = "zombies" ]; then   # every step must time out, and every step must find 0 survivors of the previous one
+    python3 - "$dir" <<'PY' && pass "$job: every step timed out and found 0 leftover agent processes" || fail "$job: see counts above"
+import glob, json, sys
+d = sys.argv[1]; steps = timed_out = reports = clean = 0
+for f in glob.glob(f"{d}/*/result.json"):
+    for s in json.load(open(f)).get("step_results") or []:
+        steps += 1; timed_out += (s.get("exception_info") or {}).get("exception_type") == "AgentTimeoutError"
+for r in glob.glob(f"{d}/*/steps/*/agent/zombies_left.txt"):
+    reports += 1; clean += open(r).read().strip() == "0"
+print(f"   steps {steps}, timed out {timed_out}, reports {reports}, clean {clean}")
+sys.exit(0 if steps and steps == timed_out == reports == clean else 1)
+PY
+    grep -h "killed sandboxed mini-swe-agent" "$dir"/*/trial.log 2>/dev/null | sed 's/^/   /' | head -3
+    return
+  fi
   n_tr=$(ls -d "$dir"/*__*/ 2>/dev/null | wc -l)
   n_exc=$(grep -l "\"exception_type\": \"" "$dir"/*/result.json 2>/dev/null | wc -l)
   [ "$n_tr" -gt 0 ] && [ "$n_exc" -eq 0 ] && pass "$job: $n_tr trials, no trial/step exception" || fail "$job: $n_tr trials, $n_exc with exceptions"
   grep -l "\"exception_type\": \"" "$dir"/*/result.json 2>/dev/null | head -3 | while read -r f; do
-    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); es=[d.get("exception_info")]+[s.get("exception_info") for s in d.get("step_results") or []]; print("  ", sys.argv[1].split("/")[-2], "|", " | ".join(f"{e[\"exception_type\"]}: {str(e.get(\"exception_message\"))[:160]}" for e in es if e))' "$f"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); es=[d.get("exception_info")]+[s.get("exception_info") for s in d.get("step_results") or []]; print("  ", sys.argv[1].split("/")[-2], "|", " | ".join("%s: %s" % (e["exception_type"], str(e.get("exception_message"))[:160]) for e in es if e))' "$f"
   done
   if [ "${2:-}" = "rewards" ]; then
     n_missing=0; for s in "$dir"/*/steps/*/; do [ -d "$s" ] && [ ! -f "$s/verifier/reward.json" ] && n_missing=$((n_missing+1)); done
@@ -79,6 +96,8 @@ echo "--- 4. oracle on dev + chains ($(date))"
 for job in $(run_experiment configs/experiments/tsubame-rehearsal-oracle.yaml tsubame-rehearsal-oracle); do check_cell "$job" rewards; done
 echo "--- 5. one 660 s exec ($(date))"
 for job in $(run_experiment configs/experiments/tsubame-rehearsal-exec.yaml tsubame-rehearsal-exec); do check_cell "$job"; done
+echo "--- 6. deliberate agent timeouts, kill-on-cancellation ($(date))"
+for job in $(run_experiment configs/experiments/tsubame-rehearsal-zombie.yaml tsubame-rehearsal-zombie); do check_cell "$job" zombies; done
 
 echo "--- leftover harbor tmp: $(ls "$YUKA_GS/tmp" 2>/dev/null | wc -l) dirs (this job's is removed on exit)"
 echo "rehearsal end $(date): $FAILS failure(s)"

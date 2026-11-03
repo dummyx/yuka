@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import shlex
+from pathlib import Path
 from typing import Any
 
 from harbor.agents.base import BaseAgent
@@ -27,40 +28,58 @@ _DEFAULT_EXEC_TIMEOUT_SEC = 7200
 # keeps running `timeout <exec budget> bash -c "mini-swe-agent ..."`, so a timed-out step's agent
 # survived into the next step of the same chain (shared environment), kept editing /app and
 # overwrote the next step's trajectory file (8 of 48 chain steps on 2026-11-02, job 9229517).
-# On cancellation the wrapper therefore kills the agent's process groups in the sandbox first.
+# On cancellation the wrapper therefore kills the agent's processes in the sandbox first.
 # procps is not in the task images, so the scan goes through /proc with the python3 every task
 # image has. The mark travels base64-encoded: the exec server wraps the killer itself in
 # `timeout ... bash -c "<command>"`, and a literal mark in that command line would make the
-# killer match (and kill) its own process group. Printed by the killer: processes found, left.
+# killer match (and kill) its own wrapper. Killing goes by pid over the matched processes and
+# their descendants (the agent's own bash commands carry no mark), not by process group: with the
+# singularity exec server every exec is its own group because GNU `timeout` calls setpgid, but no
+# other backend promises that, and the exec server must survive. Printed: processes found, left.
 _AGENT_CMDLINE_MARK = "mini-swe-agent --yolo"
 _KILL_TIMEOUT_SEC = 30
-_KILL_SCRIPT = r'''
-import base64, os, signal, time, sys
-mark = base64.b64decode(sys.argv[1]).decode()
-def pids():
-    found = []
+# argv: <count|kill> <base64 mark>...
+_PROC_SCAN_SCRIPT = r'''
+import base64, os, signal, sys, time
+mode, marks = sys.argv[1], [base64.b64decode(m) for m in sys.argv[2:]]
+me = os.getpid()
+def procs():
+    out = {}
     for d in os.listdir("/proc"):
-        if not d.isdigit() or int(d) == os.getpid():
+        if not d.isdigit():
             continue
         try:
             cmd = open(f"/proc/{d}/cmdline", "rb").read().replace(b"\0", b" ")
+            stat = open(f"/proc/{d}/stat").read()
         except OSError:
             continue
-        if mark.encode() in cmd:
-            found.append(int(d))
-    return found
-first = pids()
-for sig in (signal.SIGTERM, signal.SIGKILL):
-    for pid in pids():
-        try:
-            os.killpg(os.getpgid(pid), sig)
-        except OSError:
+        out[int(d)] = (int(stat[stat.rindex(")") + 2:].split()[1]), cmd)
+    return out
+def targets():
+    ps = procs()
+    mine, p = set(), me
+    while p in ps and p not in mine:
+        mine.add(p)
+        p = ps[p][0]
+    hit = {pid for pid, (_, cmd) in ps.items() if pid not in mine and any(m in cmd for m in marks)}
+    grow = True
+    while grow:
+        grow = False
+        for pid, (ppid, _) in ps.items():
+            if ppid in hit and pid not in hit and pid not in mine:
+                hit.add(pid)
+                grow = True
+    return hit
+first = targets()
+if mode == "kill":
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in targets():
             try:
                 os.kill(pid, sig)
             except OSError:
                 pass
-    time.sleep(3)
-print(len(first), len(pids()))
+        time.sleep(3)
+print(len(first), len(targets()))
 '''
 
 
@@ -99,22 +118,30 @@ class MiniSweAgentMcpFix(MiniSweAgent):
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         """Harbor's run, plus a kill of the sandboxed agent when the step is cancelled (agent timeout)."""
         try:
-            await super().run(instruction, environment, context)
+            await self._run_agent(instruction, environment, context)
         except asyncio.CancelledError:
             await asyncio.shield(self._kill_agent_processes(environment))
             raise
 
+    async def _run_agent(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        """The agent proper (Harbor's run); :class:`ZombieRehearsalAgent` swaps in a stand-in."""
+        await super().run(instruction, environment, context)
+
+    async def _scan_sandbox(self, environment: BaseEnvironment, mode: str, marks: tuple[str, ...]) -> str:
+        """Run the /proc scan in the sandbox; returns ``"<found> <left>"`` (see module note)."""
+        args = " ".join(base64.b64encode(m.encode()).decode() for m in marks)
+        command = f"python3 -c {shlex.quote(_PROC_SCAN_SCRIPT)} {mode} {args}"
+        result = await environment.exec(command=command, timeout_sec=_KILL_TIMEOUT_SEC)
+        return (getattr(result, "stdout", "") or "").strip()
+
     async def _kill_agent_processes(self, environment: BaseEnvironment) -> str:
-        """TERM then KILL every process group in the sandbox whose command line is the agent's.
+        """TERM then KILL every process in the sandbox whose command line is the agent's, and its children.
 
         Returns the killer's output (``"<found> <left>"``) or the failure, for the trial log; never
         raises, since it runs while the step's cancellation is already propagating.
         """
-        mark = base64.b64encode(_AGENT_CMDLINE_MARK.encode()).decode()
-        command = f"python3 -c {shlex.quote(_KILL_SCRIPT)} {mark}"
         try:
-            result = await environment.exec(command=command, timeout_sec=_KILL_TIMEOUT_SEC)
-            out = (getattr(result, "stdout", "") or "").strip()
+            out = await self._scan_sandbox(environment, "kill", (_AGENT_CMDLINE_MARK,))
             self.logger.warning(f"step cancelled: killed sandboxed mini-swe-agent processes (found, left): {out}")
             return out
         except Exception as exc:  # noqa: BLE001 - best effort during cancellation
@@ -156,6 +183,51 @@ class MiniSweAgentMcpFix(MiniSweAgent):
                 "$HOME/.local/share/uv/tools/mini-swe-agent/bin/python -c 'import mcp.types'"
             ),
         )
+
+
+_ZOMBIE_SLEEP_SEC = 36000
+_ZOMBIE_CHILD_MARK = f"sleep {_ZOMBIE_SLEEP_SEC}"
+_ZOMBIE_REPORT = "zombies_left.txt"
+
+
+class ZombieRehearsalAgent(MiniSweAgentMcpFix):
+    """Modelless rehearsal agent that times out on purpose, to exercise the kill on cancellation.
+
+    The oracle rehearsal never times out, so it cannot show that a cancelled step's agent is gone
+    before the chain's next step starts (the defect of 2026-11-02). On every step this agent first
+    counts the processes left over from the previous step (the agent mark and its stand-in's
+    child), writes the count to ``zombies_left.txt`` in the step's agent dir and raises when it is
+    not zero. Then it starts a stand-in for the agent, a bash whose argv[0] is the agent mark with a
+    long-sleeping child that carries no mark (like the agent's own commands), and waits on that exec
+    until Harbor's agent timeout cancels the step. Run it on a chain task under a small
+    ``agent_timeout_multiplier`` (``configs/experiments/tsubame-rehearsal-zombie.yaml``): every step
+    records an ``AgentTimeoutError`` by design and rewards are meaningless; the check is that every
+    ``zombies_left.txt`` reads 0. No model, no GPU, no toolchain needed.
+    """
+
+    @staticmethod
+    def name() -> str:
+        return "zombie-rehearsal"
+
+    @classmethod
+    def check_model_credentials(cls, connection: Any, *, kwargs: Any, env: Any, explicit_env: Any = None) -> None:
+        return None   # no model: Harbor's pre-run check would otherwise demand MSWEA_API_KEY
+
+    async def setup(self, environment: BaseEnvironment) -> None:
+        return None
+
+    async def _run_agent(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        out = await self._scan_sandbox(environment, "count", (_AGENT_CMDLINE_MARK, _ZOMBIE_CHILD_MARK))
+        left = int(out.split()[-1]) if out.split() and out.split()[-1].isdigit() else -1
+        Path(self.logs_dir).mkdir(parents=True, exist_ok=True)
+        (Path(self.logs_dir) / _ZOMBIE_REPORT).write_text(f"{left}\n")
+        self.logger.warning(f"zombie rehearsal: {left} agent processes left over from the previous step (scan: {out!r})")
+        if left != 0:
+            raise RuntimeError(f"{left} agent processes survived the previous step's cancellation (scan: {out!r})")
+        stand_in = f"exec -a {shlex.quote(_AGENT_CMDLINE_MARK)} bash -c {shlex.quote(f'{_ZOMBIE_CHILD_MARK} & wait')}"
+        await self.exec_as_agent(environment, command=stand_in)
+        raise RuntimeError("the stand-in agent returned before Harbor's agent timeout fired; "
+                           "lower agent_timeout_multiplier or raise the stand-in's sleep")
 
 
 _SLOW_MARK = "YUKA_SLOW_EXEC_OK"

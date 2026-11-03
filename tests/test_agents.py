@@ -7,7 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from yuka.harbor.agents import _PREBAKED_MARK, _SLOW_MARK, MiniSweAgentMcpFix, SlowExecAgent
+from yuka.harbor.agents import (
+    _PREBAKED_MARK,
+    _SLOW_MARK,
+    _ZOMBIE_REPORT,
+    MiniSweAgentMcpFix,
+    SlowExecAgent,
+    ZombieRehearsalAgent,
+)
 
 
 class FakeEnv:
@@ -92,10 +99,10 @@ def test_cancelled_step_kills_the_sandboxed_agent(monkeypatch):
     kill = env.calls[0]
     import base64
 
-    assert "python3 -c" in kill["command"] and "os.killpg" in kill["command"] and "SIGKILL" in kill["command"]
-    assert base64.b64encode(b"mini-swe-agent --yolo").decode() in kill["command"]
+    assert "python3 -c" in kill["command"] and "/proc" in kill["command"] and "SIGKILL" in kill["command"]
+    assert kill["command"].rstrip().endswith(" kill " + base64.b64encode(b"mini-swe-agent --yolo").decode())
     # the exec server wraps this command in `bash -c`; a literal mark there would make the killer
-    # match its own process group
+    # match its own wrapper
     assert "mini-swe-agent --yolo" not in kill["command"]
     assert kill["timeout_sec"] == 30, "the kill must not inherit the 7200 s exec budget"
 
@@ -119,3 +126,53 @@ def test_kill_failure_is_logged_not_raised():
 
     out = asyncio.run(_agent()._kill_agent_processes(BrokenEnv()))
     assert out.startswith("error:")
+
+
+def test_zombie_rehearsal_reports_leftovers_and_blocks_until_cancelled(tmp_path):
+    import base64
+
+    class Env(FakeEnv):
+        left = "0"
+        block = False
+
+        async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+            self.calls.append({"command": command, "timeout_sec": timeout_sec})
+            if " count " in command:
+                return SimpleNamespace(return_code=0, stdout=f"{self.left} {self.left}\n", stderr="")
+            if " kill " in command:
+                return SimpleNamespace(return_code=0, stdout="3 0\n", stderr="")
+            if self.block:
+                await asyncio.Event().wait()   # the stand-in agent never returns on its own
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
+
+    agent = ZombieRehearsalAgent(logs_dir=tmp_path)
+    assert ZombieRehearsalAgent.name() == "zombie-rehearsal"
+    ZombieRehearsalAgent.check_model_credentials(None, kwargs={}, env={})   # modelless: Harbor's pre-run check must pass
+
+    # clean sandbox, stand-in returns early (only possible when the agent timeout did not fire)
+    env = Env()
+    with pytest.raises(RuntimeError, match="before Harbor's agent timeout"):
+        asyncio.run(agent.run("x", env, None))
+    assert (tmp_path / _ZOMBIE_REPORT).read_text() == "0\n"
+    count, stand_in = env.calls
+    assert " count " in count["command"] and count["timeout_sec"] == 30
+    for mark in (b"mini-swe-agent --yolo", b"sleep 36000"):
+        assert base64.b64encode(mark).decode() in count["command"]
+    assert "exec -a 'mini-swe-agent --yolo' bash -c 'sleep 36000 & wait'" in stand_in["command"] and stand_in["timeout_sec"] == 7200
+
+    # leftovers from the previous step: report them and fail the step
+    env = Env()
+    env.left = "2"
+    with pytest.raises(RuntimeError, match="2 agent processes survived"):
+        asyncio.run(agent.run("x", env, None))
+    assert (tmp_path / _ZOMBIE_REPORT).read_text() == "2\n" and len(env.calls) == 1
+
+    # Harbor's agent timeout cancels the step while the stand-in blocks: the kill must run
+    async def harbor_like():
+        await asyncio.wait_for(agent.run("x", env, None), timeout=0.2)
+
+    env = Env()
+    env.block = True
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(harbor_like())
+    assert [(" count " in c["command"], " kill " in c["command"]) for c in env.calls] == [(True, False), (False, False), (False, True)]

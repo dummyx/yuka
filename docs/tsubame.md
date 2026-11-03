@@ -210,15 +210,18 @@ uv run yuka tasks materialize tasks/derived/pilot --out build/tasks/derived-pilo
 
 ```bash
 qsub scripts/tsubame/job_gpu_trial.sh                      # free trial run: H100 visible inside the vLLM SIF
-qsub -g tga-aca-bench scripts/tsubame/job_rehearsal.sh     # cpu_4, ≈25 min, ≈0.01 pt: everything but the model
+qsub -g tga-aca-bench scripts/tsubame/job_rehearsal.sh     # cpu_4, ≈30 min, ≈0.01 pt: everything but the model
 ```
 
 `job_rehearsal.sh` prints one `PASS`/`FAIL` line per check and exits 1 on any failure:
 sandbox DNS, the pre-baked mini-swe-agent toolchain, overlay headroom, Harbor's staging
-directory not on XFS, the oracle on dev + both chains with five attempts per task
+directory not on XFS, the oracle on dev + all chains with five attempts per task
 (`configs/experiments/tsubame-rehearsal-oracle.yaml`: ≈60 upload rounds after artifact
-downloads, every step must score 1, no exception), and one 660 s exec through Harbor
-(`configs/experiments/tsubame-rehearsal-exec.yaml`, `yuka.harbor.agents:SlowExecAgent`). Run it
+downloads, every step must score 1, no exception), one 660 s exec through Harbor
+(`configs/experiments/tsubame-rehearsal-exec.yaml`, `yuka.harbor.agents:SlowExecAgent`), and
+deliberate agent timeouts on one chain (`configs/experiments/tsubame-rehearsal-zombie.yaml`,
+`yuka.harbor.agents:ZombieRehearsalAgent`: the cancelled step's agent must be gone before the
+next step starts, see the strategy pass below; ≈10 min). Run it
 after any change to the sandbox backend, Harbor, the job scripts or the tasks, before the GPU
 job. The 2026-10-29 predecessor (oracle, two trials, 76 s) passed while the inode-reuse race and
 the 600 s exec cap were both live: too few upload rounds and nothing slow. Both experiments also
@@ -356,17 +359,38 @@ longer. Mean 55 s and 1655 output tokens per model call (repeat pass: 22 s, 1164
 twice as long; cronspec/zones 116 s and 3439 output tokens per call, one vanilla reply of 33,338
 tokens took 16 min of the 30-min step. The server was decode-bound at 280–320 output tok/s with
 8–13 running requests (KV cache up to 88 %, no preemption), i.e. ≈30 tok/s per stream. Fixes in
-the repo: `MiniSweAgentMcpFix.run` kills the agent's process groups in the sandbox when Harbor
-cancels the step (verified in the yuka-base image on prg), and the mini-swe-agent cells carry
-`max_tokens: 16384` (one reply, reasoning included). The oracle rehearsal cannot catch the zombie
-(the oracle never times out); a rehearsal cell with a deliberately timing-out agent is still to
-be written. Readings that survive on the clean steps: the maintainer prompt made the agent add
-input validation to hello-yuka (`fizzbuzz(0)` raises instead of returning `[]`), the only canary
-miss so far; tdd lost ratelimit/bucket and keyed on one hidden test each; plan-first lost
-cronspec/parse on `test_invalid_fields[*/]`. A rerun with the two fixes is needed before any
-strategy comparison; with 1800 s steps and 8 trials in flight it will time out again on cronspec
-and jpatch, so either `timeout_multiplier: 2.0` (3600 s steps, `h_rt` ≈4 h, ≈0.7 pt) or 4 trials
-in flight (`--n-concurrent 1`, same wall-clock order) has to come with it.
+the repo: `MiniSweAgentMcpFix.run` kills the agent's processes in the sandbox when Harbor
+cancels the step (python3 `/proc` scan: the processes whose command line carries the agent mark
+plus their descendants, TERM then KILL by pid; verified in the yuka-base image on prg through
+the same `timeout … bash -c` wrapper the exec server uses: 3 found, 0 left, killer's wrapper
+intact), and the mini-swe-agent cells carry `max_tokens: 16384` (one reply, reasoning
+included). The oracle rehearsal cannot catch the zombie (the oracle never times out), so the
+rehearsal gained a third part: `configs/experiments/tsubame-rehearsal-zombie.yaml` runs
+`yuka.harbor.agents:ZombieRehearsalAgent` on the ratelimit chain with `agent_timeout_multiplier:
+0.1` (180 s steps). The agent starts a stand-in on every step (a bash whose argv[0] is the
+agent's command-line mark, with a sleeping child that carries no mark, like the agent's own
+commands) and waits until the agent timeout cancels it; the next step counts the survivors into
+`steps/<step>/agent/zombies_left.txt`. Every step records an `AgentTimeoutError` by design; the
+check is every count 0. On prg (docker backend, 2026-11-03, 9.5 min) the three steps timed out
+at 180 s, each kill reported `found 2, left 0` in trial.log, and every count was 0. On TSUBAME
+(job 9248500, cpu_4, 2026-11-03 20:42–21:07, 25 min, ≈0.01 pt) the whole rehearsal passed its
+substantive checks: oracle 25 trials all rewarded 1, the 660 s exec, and the zombie part with
+`found 3, left 0` per step (the `timeout` wrapper, the stand-in bash and its sleep) and every
+count 0, 3 min 6 s per step. The script itself reported one FAIL: its generic no-exception check
+ran on the cell whose steps raise `AgentTimeoutError` by design, and its exception printer
+crashed on an f-string with a backslash (python < 3.12 on the nodes; never reached before because
+no rehearsal trial had carried an exception). Both fixed and the check re-run offline against the
+downloaded job (`JOBS_DIR=jobs`), so the script change needs no second paid run. Readings that
+survive on the clean steps: the maintainer prompt made the
+agent add input validation to hello-yuka (`fizzbuzz(0)` raises instead of returning `[]`), the
+only canary miss so far; tdd lost ratelimit/bucket and keyed on one hidden test each; plan-first
+lost cronspec/parse on `test_invalid_fields[*/]`. A rerun with the two fixes is needed before any
+strategy comparison; with 1800 s steps and 8 trials in flight it would time out again on cronspec
+and jpatch (median agent step 1340 s, 27 of 48 above 1200 s, jpatch 1400–1800 s even when it
+passed), so the config now sets `agent_timeout_multiplier: 2.0` (3600 s chain steps, verifier
+and build timeouts unchanged) with `--walltime 04:00:00` and still `--n-concurrent 2`: worst case
+0.25 × (0.7 × 4 + 0.1 × 4) = 0.8 pt, ≈0.7 pt if it ends in 3.5 h (the ledger deducts 0.8 at
+submission). Halving the trials in flight instead would double the wall-clock for the same work.
 
 ## Full runs
 
@@ -411,10 +435,14 @@ one H100 and reserve `node_f` for the MoE.
   chain (`environment_mode = "shared"`) the next step starts while the previous agent is still
   editing `/app` and writing its trajectory to the same path. Found 2026-11-02 (job 9229517,
   8 of 48 chain steps affected). `MiniSweAgentMcpFix.run` now catches the cancellation and kills
-  every process group whose command line is the agent's (python3 `/proc` scan; no procps in the
-  images; mark base64-encoded so the killer's own wrapper does not match itself). Terminus-2
-  issues short tmux execs and is not affected the same way, but its tmux session also survives
-  a timeout; check before relying on it in chains.
+  every process whose command line is the agent's, and their descendants, by pid (python3
+  `/proc` scan; no procps in the images; mark base64-encoded so the killer's own wrapper does
+  not match itself; by pid rather than process group because only the singularity exec server's
+  GNU `timeout` wrapper guarantees a group per exec, and the exec server must survive). The
+  rehearsal's part 3 (`tsubame-rehearsal-zombie.yaml`, `ZombieRehearsalAgent`) exercises exactly
+  this path with deliberate timeouts on a chain. Terminus-2 issues short tmux execs and is not
+  affected the same way, but its tmux session also survives a timeout; check before relying on
+  it in chains.
 
 From Harbor issues #1712 (DNS stripped under `--containall`), #1713 (60 s health timeout),
 #3350 (600 s exec cap), #3351 (FUSE orphans) and PR #2950 (full Apptainer env with Slurm
