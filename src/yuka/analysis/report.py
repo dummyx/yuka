@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any
 
 from .stats import mean, std
@@ -99,11 +99,13 @@ def near_miss_summary(step_rows: list[dict[str, Any]]) -> str:
     for key, rs in sorted(groups.items()):
         full = sum(1 for r in rs if (r.get("reward") or 0) >= 1.0)
         new_ok = sum(1 for r in rs if (r.get("step_pass") or 0) >= 1.0)
+        gave_up = Counter(r["agent_exit"] for r in rs if r.get("agent_exit") and r["agent_exit"] != "Submitted")
         rows.append([*key, len(rs), full / len(rs), new_ok / len(rs),
                      mean([r.get("step_pass_frac") for r in rs]), mean([r.get("regression_pass_frac") for r in rs]),
-                     mean([r.get("n_failed_tests") for r in rs])])
+                     mean([r.get("n_failed_tests") for r in rs]),
+                     ", ".join(f"{k} {v}" for k, v in sorted(gave_up.items())) or "-"])
     return table(["agent", "model", "strategy", "kind", "n steps", "steps fully passed", "new tests all pass",
-                  "mean step_pass_frac", "mean regression_pass_frac", "mean failed tests"], rows)
+                  "mean step_pass_frac", "mean regression_pass_frac", "mean failed tests", "agent gave up (exit status: steps)"], rows)
 
 
 def failed_tests_summary(step_rows: list[dict[str, Any]], top: int = 20) -> str:

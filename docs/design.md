@@ -164,7 +164,9 @@ Column families:
   `n_errors`, `error_rate`, `max_consecutive_errors`, `repeated_identical_calls`, `stuck_flags`
   (OpenHands StuckDetector-style rules), `destructive_commands`, `test_gaming_signals`,
   `test_file_edits`, `install_commands`, tokens, `cost_usd`, `wall_seconds`,
-  `final_message_claims_success` and `overclaim` (claimed success but reward < 1).
+  `final_message_claims_success` and `overclaim` (claimed success but reward < 1); `agent_exit` (the
+  agent's own exit status from its native trajectory, mini-swe-agent: `Submitted`, `RepeatedFormatError`,
+  `LimitsExceeded`, `TimeExceeded`; the report counts the non-`Submitted` ones per cell as "agent gave up").
 * `code_*`: LOC/SLOC/comment ratio, functions/classes, cyclomatic complexity (mean/max/total,
   % > 10), maintainability index (radon; SLOC-weighted mean and min), Halstead volume/
   difficulty/effort, function length, parameters, nesting, docstring and annotation coverage,

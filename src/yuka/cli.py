@@ -214,6 +214,20 @@ def tsubame_plan(
     (out / "submit_all.sh").write_text("#!/bin/bash\n# Submit every script; add -hold_jid to chain allocations past 24h.\nset -e\ncd \"$(dirname \"$0\")\"\n" +
                                        "\n".join(f"qsub -g {group} {p.name}" for p in scripts) + "\n")
     rprint(f"[green]{len(scripts)} qsub scripts[/green] -> {out} (submit_all.sh; resource {resource}, walltime {walltime})")
+    for name in _finished_job_dirs(env_file, [c["job_name"] for c in cells]):
+        rprint(f"[red]{name} already has a final result.json under JOBS_DIR[/red]: the job script refuses to resume a finished cell; "
+               "move the old job dir to $JOBS_DIR/invalid/<reason>/ before submitting")
+
+
+def _finished_job_dirs(env_file: str, job_names: list[str]) -> list[str]:
+    """Job names whose dir under the env file's JOBS_DIR already holds a job-level result.json (login node only)."""
+    import subprocess
+
+    probe = subprocess.run(["bash", "-c", f'source "{env_file}" 2>/dev/null && printf %s "${{JOBS_DIR:-}}"'], capture_output=True, text=True)
+    jobs_dir = probe.stdout.strip()
+    if probe.returncode != 0 or not jobs_dir or not Path(jobs_dir).is_dir():
+        return []
+    return [n for n in job_names if (Path(jobs_dir) / n / "result.json").is_file()]
 
 
 SERVING_DIR = ROOT / "configs" / "serving"

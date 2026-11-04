@@ -54,6 +54,22 @@ class StepRecord:
         path = self.trajectory_path
         return read_json(path) if path else None
 
+    def agent_exit(self) -> str | None:
+        """How the agent itself ended the step, when its native trajectory says so. mini-swe-agent writes
+        ``info.exit_status`` (``Submitted``, ``RepeatedFormatError``, ``LimitsExceeded``, ``TimeExceeded``, ...);
+        the ATIF conversion keeps only the messages, so a step the agent gave up on looks like a short normal one
+        there. Other agents: None."""
+        if not self.agent_dir:
+            return None
+        native = self.agent_dir / "mini-swe-agent.trajectory.json"
+        if not native.exists():
+            return None
+        try:
+            status = (read_json(native).get("info") or {}).get("exit_status")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return str(status) if status else None
+
     def failed_tests(self) -> list[str]:
         """Names of failing/erroring hidden tests, parsed from JUnit XML (Yuka verifiers) or
         ``ctrf.json`` (Harbor Hub / Terminal-Bench verifiers) in the verifier dir."""

@@ -81,6 +81,7 @@ def analyse_step(trial: TrialRecord, step: StepRecord, chain_roots: list[Path], 
         "input_tokens": step.input_tokens, "cache_tokens": step.cache_tokens, "output_tokens": step.output_tokens, "cost_usd": step.cost_usd,
         "workspace": str(step.workspace) if step.workspace else None, "workspace_source": step.workspace_source,
     }
+    row["agent_exit"] = step.agent_exit()
     failed = step.failed_tests()
     row["failed_tests"] = failed
     row["n_failed_tests"] = len(failed)

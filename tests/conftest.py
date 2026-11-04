@@ -41,10 +41,11 @@ def trajectory():
 
 def write_fake_trial(root: Path, *, job="exp__mswea__qwen__vanilla", trial="txnledger__abc", task_name="txnledger",
                      steps=("core", "currency"), rewards=(1, 0), agent="mini-swe-agent", model="openai/qwen",
-                     trajectory=None, workspace_files=None, task_path=None):
+                     trajectory=None, workspace_files=None, task_path=None, agent_exits=None):
+    """``agent_exits``: per-step mini-swe-agent exit statuses, written as the agent's native trajectory."""
     tdir = root / job / trial
     step_results = []
-    for s, r in zip(steps, rewards, strict=True):
+    for i, (s, r) in enumerate(zip(steps, rewards, strict=True)):
         sdir = tdir / "steps" / s
         (sdir / "agent").mkdir(parents=True)
         (sdir / "verifier").mkdir(parents=True)
@@ -55,6 +56,9 @@ def write_fake_trial(root: Path, *, job="exp__mswea__qwen__vanilla", trial="txnl
             (ws / rel).write_text(content)
         if trajectory is not None:
             (sdir / "agent" / "trajectory.json").write_text(json.dumps(trajectory))
+        if agent_exits is not None:
+            (sdir / "agent" / "mini-swe-agent.trajectory.json").write_text(json.dumps(
+                {"info": {"exit_status": agent_exits[i], "submission": "", "mini_version": "2.4.6"}, "messages": []}))
         step_results.append({"step_name": s, "verifier_result": {"rewards": {"reward": r, "step_pass": r, "step_pass_frac": float(r), "regression_pass_frac": 1.0}},
                              "agent_result": {"n_input_tokens": 5000, "n_cache_tokens": 0, "n_output_tokens": 500, "cost_usd": 0.0},
                              "agent_execution": {"started_at": "2026-10-28T00:00:00Z", "finished_at": "2026-10-28T00:10:00Z"}})

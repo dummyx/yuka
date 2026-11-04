@@ -47,7 +47,8 @@ def test_handoff_and_analysis(tmp_path):
     ws_core = {"ledger/core.py": "class Ledger:\n    def record(self):\n        return 1\n", "ledger/__init__.py": "from .core import Ledger\n", "README.md": "# ledger\n"}
     # predecessor A: agent job, step core passes, currency fails
     write_fake_trial(jobs, job="exp__mswea__qwen__vanilla", trial="txnledger__a1", rewards=(1, 0), trajectory=traj,
-                     workspace_files={"core": ws_core, "currency": ws_core}, task_path=chain)
+                     workspace_files={"core": ws_core, "currency": ws_core}, task_path=chain,
+                     agent_exits=("Submitted", "RepeatedFormatError"))
     # human predecessor: oracle job
     write_fake_trial(jobs, job="exp__oracle__none__vanilla", trial="txnledger__h1", rewards=(1, 1), agent="oracle", model=None,
                      workspace_files={"core": ws_core, "currency": ws_core}, task_path=chain)
@@ -92,3 +93,9 @@ def test_handoff_and_analysis(tmp_path):
     core_row = next(r for r in rows if r["trial_name"] == "txnledger__a1" and r["step"] == "core")
     assert core_row["traj_n_tool_calls"] == 3 and core_row["code_n_functions"] == 1
     assert core_row["hyg_files_modified"] >= 1 and core_row["baseline"].endswith("environment/repo")
+    # the agent's own exit status: mini-swe-agent's native trajectory says it gave up on currency (three capped
+    # replies in a row on 2026-11-04 looked like a short, quiet step in the ATIF trajectory); the oracle has none
+    assert core_row["agent_exit"] == "Submitted"
+    assert next(r for r in rows if r["trial_name"] == "txnledger__a1" and r["step"] == "currency")["agent_exit"] == "RepeatedFormatError"
+    assert next(r for r in rows if r["trial_name"] == "txnledger__h1")["agent_exit"] is None
+    assert "agent gave up" in report and "RepeatedFormatError 1" in report
