@@ -106,13 +106,23 @@ node_q models only) confirms the 27B as a solver of both chains under both scaff
 (Terminus-2 with a third of the tokens) and shows the 9B/4B passing only a chain's first step,
 in 1–2 of 3 attempts. Getting there cost five cluster-specific lessons, each now a guard in the
 code (free port + identity check, tool-call probe, Lustre staging, exec budget, CPU rehearsal).
-The first strategy pass (2026-11-02, `tsubame-strat.yaml`, `docs/examples/tsubame-strat-report.md`:
-mini-swe-agent × four prompting strategies × four chains, 27B) is only partly valid: 13 of 48
-chain steps hit the 30-min agent timeout on the two new chains, and a timed-out step's agent
-turned out to survive into the next step of its chain (Harbor cancels the coroutine, not the
-sandboxed process), invalidating 8 later steps. The wrapper now kills the agent on cancellation
-(a rehearsal cell with deliberate timeouts exercises that path) and caps one reply at 16k tokens;
-the pass is to be rerun with 60-min steps.
+The strategy pass (`tsubame-strat.yaml`: mini-swe-agent × four prompting strategies × four
+chains, 27B) took two runs. The first (2026-11-02, `docs/examples/tsubame-strat-run1-report.md`)
+was only partly valid: 13 of 48 chain steps hit the 30-min agent timeout on the two new chains,
+and a timed-out step's agent turned out to survive into the next step of its chain (Harbor
+cancels the coroutine, not the sandboxed process), invalidating 8 later steps. The wrapper now
+kills the agent on cancellation (a rehearsal cell with deliberate timeouts exercises that path)
+and caps one reply at 16k tokens. The rerun with 60-min steps (2026-11-04,
+`docs/examples/tsubame-strat-run2-report.md`) had no timeout and no zombie: strict passes on 12
+chain steps were vanilla 11, plan-first 9, tdd 9, maintainer 8, with both old chains solved by
+every strategy. Its artefact was the cap: 5 steps died with mini-swe-agent's
+`RepeatedFormatError` after three 16k-token reasoning replies in a row produced no tool call. The
+third run (same day, `docs/examples/tsubame-strat-report.md`: 32k cap, six strikes, and the
+agent's own exit status per step as `agent_exit`) is the first with no harness artefact: the cap
+was hit 7 times and ended nothing, the only timeouts are three cronspec/zones steps that ran to
+60 min and were killed cleanly, and strict passes were vanilla 11, plan-first 12, tdd 10,
+maintainer 12, every loss on cronspec. At one attempt the ranking hangs on that one step; the
+next spend should buy attempts, not configuration.
 
 Pilot 1 on `prg` (2026-10-28, `scripts/prg/pilot.sh`: 2 agents × {vanilla, plan-first} on both
 chains, then hand-off compile and successor runs) completed end to end, 24 trials / 48 steps

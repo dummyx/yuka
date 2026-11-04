@@ -1,82 +1,109 @@
-# TSUBAME strategy pass, first run (2026-11-02, job 9229517)
+# TSUBAME strategy pass, third run (2026-11-04, job 9254295)
 
 `configs/experiments/tsubame-strat.yaml`: mini-swe-agent × {vanilla, plan-first, tdd, maintainer}
 on the four chains (ratelimit, txnledger, cronspec, jpatch) plus the hello-yuka canary,
-Qwen3.8-27B-FP8 served by vLLM in the allocation, one attempt. One node_q job, 4 cells
-concurrent with 2 trials each (8 in flight), 2 h 29 min wall-clock, ≈0.50 pt. Analysis:
-`yuka analyze` over the four job directories (`analysis/tsubame-strat/`, not in git).
+Qwen3.8-27B-FP8 served by vLLM in the allocation, one attempt, `agent_timeout_multiplier: 2.0`
+(3600 s chain steps), `max_tokens: 32768` per reply and `max_consecutive_format_errors: 6`. One
+node_q job, 4 cells concurrent with 2 trials each (8 in flight), queued 6 h 22 min, 2 h 42 min
+wall-clock (server up after 6 min, cells 2 h 09 min to 2 h 35 min), ≈0.57 pt by the charging rule.
+Analysis: `yuka analyze` over the four job directories (`analysis/tsubame-strat/`, not in git).
+Earlier runs: `tsubame-strat-run1-report.md` (2026-11-02, invalid: timed-out agents survived
+into the next step) and `tsubame-strat-run2-report.md` (2026-11-04 morning, valid but 5 steps
+killed by the 16k reply cap).
 
 ## Verdict
 
-Partly valid. Every trial finished with a reward for every step, but 13 of 48 chain steps hit the
-1800 s agent timeout, and a timed-out step's agent survived into the next step of its chain
-(Harbor cancels the awaiting coroutine; the exec in the sandbox lives on under its own 7200 s
-budget). The 8 steps that ran with such a zombie are invalid, and the 13 timed-out steps measure
-the time cap as much as the strategy. Both causes are fixed in the repo (`MiniSweAgentMcpFix.run`
-kills the agent on cancellation; `max_tokens: 16384` per reply); the pass has to be rerun before
-the strategies are compared. The numbers below are kept as the record of what happened.
+Valid, and the first run of this pass where no step was ended by an artefact of the harness: all
+20 trials finished, 52 of 52 steps have a verifier result, the only three timeouts are the three
+cronspec/zones steps that ran to their 3600 s clock, and each kill found the agent's four
+processes and left none. The reply cap was hit 7 times (run 2: 32) and never ended a step. Strict
+passes on the 12 chain steps: vanilla 11, plan-first 12, tdd 10, maintainer 12. Every loss is on
+cronspec: vanilla and tdd on zones, tdd also on schedule. The two old chains and jpatch were
+solved by every strategy on every step.
+
+Two of the four zones passes deserve a footnote. maintainer's agent had its own 73 tests green
+and was in a "final verification round" when the clock ran out; plan-first's agent had its tests
+green from message 50 of 78 and kept verifying until its prompt reached 122k tokens and the
+131,072-token context refused the next call (`ContextWindowExceededError`, 2841 s). Both
+workspaces pass all hidden tests, so both are correct strict passes: a step is scored on the
+workspace at the step's end, not on whether the agent said it was done. The time column carries
+the cost.
 
 ## Per step: strict reward, pass fraction, agent seconds, model calls, tokens
 
-`TO` = agent timeout at 1800 s. Steps in *italics* ran while the previous step's agent was still
-alive in the same workspace and are invalid.
+`⏱` = step ended by the 3600 s agent timeout (agent killed, workspace scored); `cap n` = replies
+cut at 32k output tokens; `reg` = regression pass fraction when below 1.
 
 | chain/step | vanilla | plan-first | tdd | maintainer |
 |---|---|---|---|---|
-| cronspec/parse | 1 · 1.00 · 762 s · 19 calls · 0.50 M | 0 · 0.98 · 823 s · 24 · 0.73 M | 1 · 1.00 · 954 s · 30 · 0.98 M | 1 · 1.00 · 774 s · 22 · 0.64 M |
-| cronspec/schedule | 1 · 1.00 · 1256 s · 18 · 0.69 M | 0 · 1.00 · TO · 16 · 0.85 M | 1 · 1.00 · 1427 s · 18 · 0.81 M | 1 · 1.00 · 1475 s · 26 · 1.25 M |
-| cronspec/zones | 0 · 0.22 · TO · 10 · 0.19 M | *0 · 0.22 · TO · 32 · 2.61 M* | 0 · 0.22 · TO · 9 · 0.14 M | 0 · 0.22 · TO · 11 · 0.46 M |
-| jpatch/apply | 1 · 1.00 · TO · 28 · 1.41 M | 1 · 1.00 · 1736 s · 32 · 1.54 M | 1 · 1.00 · 1407 s · 38 · 1.42 M | 1 · 1.00 · 1122 s · 31 · 1.11 M |
-| jpatch/diff | *1 · 1.00 · 1672 s · 29 · 1.37 M* | 1 · 1.00 · TO · 25 · 1.25 M | 1 · 1.00 · TO · 28 · 1.33 M | 1 · 1.00 · TO · 18 · 0.96 M |
-| jpatch/merge | *0 · 0.88 · 972 s · 21 · 0.53 M* | *1 · 1.00 · TO · 39 · 1.80 M* | *1 · 1.00 · 1340 s · 22 · 0.70 M* | *1 · 1.00 · TO · 24 · 0.95 M* |
-| ratelimit/bucket | 1 · 1.00 · 797 s · 17 · 0.27 M | 1 · 1.00 · 679 s · 10 · 0.14 M | 0 · 0.95 · 864 s · 24 · 0.39 M | 1 · 1.00 · 864 s · 12 · 0.21 M |
-| ratelimit/keyed | 1 · 1.00 · 1609 s · 24 · 0.57 M | 1 · 1.00 · 1634 s · 26 · 0.66 M | 0 · 0.92 · TO · 25 · 0.67 M | 1 · 1.00 · TO · 12 · 0.37 M |
-| ratelimit/hardening | 1 · 1.00 · 1107 s · 30 · 0.77 M | 1 · 1.00 · 923 s · 30 · 0.92 M | *0 · 1.00 · 844 s · 32 · 0.90 M* | *1 · 1.00 · 1028 s · 28 · 0.96 M* |
-| txnledger/core | 1 · 1.00 · 1085 s · 23 · 0.41 M | 1 · 1.00 · 884 s · 13 · 0.16 M | 1 · 1.00 · 844 s · 17 · 0.23 M | 1 · 1.00 · 848 s · 18 · 0.26 M |
-| txnledger/currency | 1 · 1.00 · 1448 s · 20 · 0.57 M | 1 · 1.00 · 1219 s · 27 · 0.92 M | 1 · 1.00 · 1570 s · 32 · 0.99 M | 1 · 1.00 · 1325 s · 15 · 0.44 M |
-| txnledger/persistence | 1 · 1.00 · 905 s · 35 · 1.41 M | 1 · 1.00 · 822 s · 24 · 0.86 M | 1 · 1.00 · 866 s · 21 · 0.64 M | 1 · 1.00 · 1436 s · 38 · 2.27 M |
-| hello-yuka | 1 · 37 s · 5 calls | 1 · 60 s · 7 | 1 · 108 s · 10 | **0** · 99 s · 8 |
+| cronspec/parse | 1 · 1.00 · 620 s · 16 calls · 0.35 M | 1 · 1.00 · 1073 s · 24 · 0.68 M | 1 · 1.00 · 974 s · 24 · 0.81 M | 1 · 1.00 · 1062 s · 20 · 0.80 M |
+| cronspec/schedule | 1 · 1.00 · 1814 s · 27 · 1.53 M | 1 · 1.00 · 1470 s · 21 · 0.96 M | 0 · 0.88 · 2122 s · 34 · 2.10 M | 1 · 1.00 · 1463 s · 26 · 1.31 M |
+| cronspec/zones | 0 · 0.22 · 3606 s · 6 · 0.19 M ⏱ cap 3 | 1 · 1.00 · 2841 s · 33 · 2.45 M · context exceeded | 0 · 0.78 · 3606 s · 39 · 2.82 M · reg 0.94 ⏱ cap 1 | 1 · 1.00 · 3606 s · 45 · 3.05 M ⏱ cap 1 |
+| jpatch/apply | 1 · 1.00 · 1213 s · 30 · 1.20 M | 1 · 1.00 · 1327 s · 32 · 1.34 M | 1 · 1.00 · 1203 s · 22 · 0.76 M | 1 · 1.00 · 1465 s · 23 · 0.54 M · cap 1 |
+| jpatch/diff | 1 · 1.00 · 1976 s · 30 · 2.04 M | 1 · 1.00 · 2075 s · 29 · 1.74 M | 1 · 1.00 · 2614 s · 32 · 1.60 M · cap 1 | 1 · 1.00 · 2431 s · 38 · 2.48 M |
+| jpatch/merge | 1 · 1.00 · 919 s · 28 · 0.83 M | 1 · 1.00 · 1211 s · 28 · 1.16 M | 1 · 1.00 · 1387 s · 34 · 1.44 M | 1 · 1.00 · 1361 s · 26 · 1.08 M |
+| ratelimit/bucket | 1 · 1.00 · 411 s · 10 · 0.12 M | 1 · 1.00 · 489 s · 13 · 0.16 M | 1 · 1.00 · 512 s · 19 · 0.28 M | 1 · 1.00 · 446 s · 9 · 0.15 M |
+| ratelimit/keyed | 1 · 1.00 · 782 s · 21 · 0.43 M | 1 · 1.00 · 701 s · 17 · 0.39 M | 1 · 1.00 · 1085 s · 27 · 1.03 M | 1 · 1.00 · 1154 s · 25 · 0.97 M |
+| ratelimit/hardening | 1 · 1.00 · 751 s · 23 · 0.55 M | 1 · 1.00 · 864 s · 20 · 0.64 M | 1 · 1.00 · 756 s · 32 · 0.93 M | 1 · 1.00 · 805 s · 25 · 0.74 M |
+| txnledger/core | 1 · 1.00 · 424 s · 15 · 0.20 M | 1 · 1.00 · 483 s · 19 · 0.27 M | 1 · 1.00 · 652 s · 28 · 0.63 M | 1 · 1.00 · 594 s · 22 · 0.40 M |
+| txnledger/currency | 1 · 1.00 · 615 s · 18 · 0.44 M | 1 · 1.00 · 690 s · 25 · 0.62 M | 1 · 1.00 · 938 s · 51 · 1.95 M | 1 · 1.00 · 917 s · 24 · 0.85 M |
+| txnledger/persistence | 1 · 1.00 · 826 s · 23 · 0.83 M | 1 · 1.00 · 1094 s · 31 · 1.29 M | 1 · 1.00 · 915 s · 31 · 1.57 M | 1 · 1.00 · 1039 s · 46 · 2.35 M |
+| hello-yuka | 1 · 49 s · 7 calls | 1 · 68 s · 7 | 1 · 203 s · 14 | 1 · 151 s · 9 |
 
-Per strategy: timed-out steps 2 / 4 / 3 / 4 of 12; steps with a zombie predecessor 2 each; strict
-passes on clean, untimed steps 8/8 · 7/8 · 6/7 · 7/7 (vanilla · plan-first · tdd · maintainer).
-Chain reward means over all steps, for the record only: 0.833 · 0.750 · 0.667 · 0.917.
+Per strategy (12 chain steps each, vanilla · plan-first · tdd · maintainer): strict passes
+11 · 12 · 10 · 12; mean step pass fraction 0.935 · 1.000 · 0.971 · 1.000; steps with a regression
+0 · 0 · 1 · 0; median agent step 804 · 1083 · 1030 · 1108 s; agent-hours 3.9 · 4.0 · 4.7 · 4.5;
+model calls 247 · 292 · 373 · 329; capped replies 3 · 0 · 2 · 2. Over the two valid runs
+(run 2 + run 3) the strict passes are vanilla 22/24, plan-first 21/24, maintainer 20/24,
+tdd 19/24, but the runs differ in the cap, so they are not two draws of one configuration: the
+cap took 2 steps from plan-first and 1 each from the others in run 2 and nothing in run 3.
 
 ## What the trajectories say
 
-* **The zombie.** In the plan-first cronspec trial the schedule step timed out at 02:06 UTC; the
-  zones step's `agent/trajectory.json` starts at 01:36 and ends at 02:20 with
-  `COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`: it is the schedule agent, which kept rewriting
-  `cronspec/expr.py`, `tests/test_occurrences.py` and `PLAN.md` for 14 minutes of the zones
-  window and then overwrote the zones agent's trajectory file. The zones agent's own trajectory
-  is lost. The same pattern applies to every step after a timeout in the same chain.
-* **Why steps time out.** The 27B is a reasoning model; the harder chains make it think longer.
-  Over the run: 1153 model calls, 55 s and 1655 output tokens per call (repeat pass on the two old
-  chains: 22 s, 1164 tokens) with prompts about twice as long (35 k vs 22 k tokens). On
-  cronspec/zones: 116 s and 3439 output tokens per call; the vanilla agent spent 986 s on one
-  reply of 33,338 tokens (the DST analysis) and 206 s on the next, 10 calls in 30 minutes. The
-  vLLM log shows a decode-bound server: 280–320 output tok/s in total over 8–13 running requests
-  (≈30 tok/s per stream), KV cache up to 88 %, prefix-cache hit rate 76–91 %, no preemption.
-* **The maintainer canary miss** is informative rather than a harness fault: told that another
-  engineer will extend the code, the agent gave `fizzbuzz` input validation (`ValueError` for
-  `n < 1`) and the hidden test expects `fizzbuzz(0) == []`. A strategy that changes behaviour
-  outside the instruction is exactly what the hidden suites are meant to catch.
-* **Clean losses.** tdd failed one hidden test each on ratelimit/bucket (`test_cost_validation`)
-  and keyed (`test_window_cost_and_time_until`); plan-first failed cronspec/parse on
-  `test_invalid_fields[*/]` (and schedule inherits it through regression). vanilla's jpatch/merge
-  miss (`test_disjoint_and_identical_changes_merge_cleanly`) ran with a zombie and does not count.
+* **The cap is no longer the limiter; the clock is, on one step.** 1241 model calls, 49 s and
+  1830 output tokens per call (run 2: 1042, 47 s, 1962); 7 replies cut at 32k (run 2: 32 at 16k)
+  in 5 steps, none followed by another cut except in vanilla's zones. 19 of 48 steps exceeded
+  1200 s, 10 exceeded 1800 s, 3 reached 3600 s, all three on cronspec/zones. The run took 28 min
+  longer than run 2 because the five steps that died at ≈20 min in run 2 now ran to 40–60 min and
+  the whole pass spent 17.1 agent-hours against 13.6. The server averaged 252 output tok/s over
+  the busy minutes (max 439) with 6.6 running requests.
+* **cronspec/zones, four ways.** maintainer (45 calls) solved it and overran while re-verifying;
+  plan-first (33 calls) solved it and talked itself out of context; tdd (39 calls, 0.78) was still
+  probing how aware datetimes compare across a DST fold when the clock ran out, missing
+  `test_europe_transitions` and `test_spring_forward_gap_fires_once_at_gap_end` on top of the
+  schedule failure it inherited; vanilla (6 calls, 0.22) read the code for three calls, then
+  produced three 32k-token reasoning replies in a row with no tool call (≈13 min each) and was
+  killed with almost no code written. Across the three runs the step has now been passed twice in
+  twelve cells, both times by the two strategies whose prompts ask for a written plan or a
+  maintainer's checklist before editing; the test set is not the problem (two different cells
+  pass all nine tests), the step is simply where this model runs out of time or context.
+* **tdd's clean loss.** cronspec/schedule under tdd failed `test_prev_is_strictly_before`
+  (0.88) after 2122 s and 34 calls; the failure carried into zones as a regression. In run 2 tdd
+  lost cronspec/parse instead; the strategy that writes tests first has lost one cronspec step
+  cleanly in both valid runs.
+* **Context, not steps, is the new ceiling.** plan-first's zones agent reached 122k prompt
+  tokens after 78 messages; with 32k reserved for the reply the next call exceeded 131,072.
+  mini-swe-agent has no context management, so a long step under a verbose strategy can now end
+  this way rather than at the cap. `agent_exit` records it (`ContextWindowExceededError`), and
+  the near-miss table counts it as the only "agent gave up" step of the run.
+* **Code shape (means over steps, from the analysis).** vanilla wrote the smallest diffs per
+  step (270 lines) and, with maintainer, the highest docstring coverage (0.99); plan-first the
+  most ruff violations (9.8, others 4–5); tdd the largest diffs (616 lines), the most test runs
+  per step (19 vs 6–8) and the lowest docstring coverage (0.81). Baseline test files were modified
+  in 4 steps by maintainer, 2 by plan-first, 2 by tdd and none by vanilla (all those steps
+  passed). maintainer's code matches the reference API least (api recall 0.78 vs 0.86) and adds
+  the most public symbols beyond it (2.8 per step).
 
-## Fixes and what the rerun needs
+## What the next pass needs
 
-* `MiniSweAgentMcpFix.run` catches the cancellation Harbor's timeout delivers and TERM/KILLs every
-  process group in the sandbox whose command line is the agent's (python3 `/proc` scan, mark
-  base64-encoded so the killer's own `bash -c` wrapper does not match). Verified in the yuka-base
-  image on prg: a fake agent launched as `timeout 7200 bash -c …` with a sleeping child was gone
-  after the call, the killer's own wrapper was not.
-* `max_tokens: 16384` on the mini-swe-agent cells caps one reply, reasoning included
-  (mini-swe-agent passes it as `model.model_kwargs.max_tokens`).
-* The rerun still needs more time per step or fewer trials in flight: with 8 in flight the 27B
-  gives ≈30 tok/s per stream, and jpatch steps used 1400–1800 s even when they passed. Options:
-  `timeout_multiplier: 2.0` (3600 s steps, `h_rt` 4 h, ≈0.7 pt) or `--n-concurrent 1` (4 in
-  flight, roughly twice the per-stream speed, similar wall-clock). The oracle rehearsal cannot
-  exercise the kill path (the oracle never times out); a rehearsal cell with an agent that
-  deliberately outlives its timeout should be added before relying on the fix at scale.
+* The pass is now a clean measurement at n = 1, and at n = 1 the strategy ranking is decided by
+  one step (cronspec/zones) and one clean miss (tdd on schedule). The next spend should buy
+  attempts, not configuration: three attempts per cell on the same configuration (≈8 h node_q,
+  ≈1.7 pt) would give the strategy comparison a variance, which the cap-free run has made
+  meaningful.
+* A reasoning budget or a `no-thinking` cell remains the cheapest way to cut the 13-min capped
+  replies and the 40-min verification tails; it is a usage-strategy axis in its own right.
+* Context: a strategy whose prompt grows the conversation (plan-first, maintainer) can now hit
+  131k tokens inside a 3600 s step. Either mini-swe-agent's step limit (60) should come down for
+  those cells or the analysis should report prompt tokens at the last call so the risk is visible
+  before a run ends on it.

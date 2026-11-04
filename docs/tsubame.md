@@ -337,7 +337,7 @@ strategy pass was submitted on 2026-11-02 as job 9229517 (node_q, `h_rt=02:30:00
 charging rule); the login nodes went into emergency maintenance at 12:00 the same day (≈75 min,
 compute jobs unaffected), so the post-job check waited for them to return.
 
-**Result: the run is only partly valid** (full write-up: `docs/examples/tsubame-strat-report.md`).
+**Result: the run is only partly valid** (full write-up: `docs/examples/tsubame-strat-run1-report.md`).
 All 20 trials finished, no step lacks a reward, but 13 of the 48 chain steps hit the 1800 s agent
 timeout (zones of cronspec in all four cells; jpatch steps in all four; ratelimit/keyed twice), and
 the post-mortem found that **a timed-out step's agent keeps running into the next step**: Harbor's
@@ -392,6 +392,60 @@ and build timeouts unchanged) with `--walltime 04:00:00` and still `--n-concurre
 0.25 × (0.7 × 4 + 0.1 × 4) = 0.8 pt, ≈0.7 pt if it ends in 3.5 h (the ledger deducts 0.8 at
 submission). Halving the trials in flight instead would double the wall-clock for the same work.
 
+First rerun attempt (job 9249332, node_q, submitted 2026-11-03 23:08, queued 1 h 53 min, ran
+01:01–01:09 on r1n5, ≈0.12 pt by the charging rule): wasted. The experiment name and therefore
+the four job-dir names were unchanged, the 2026-11-02 job dirs were still under `$JOBS_DIR`, and
+the script's "resume if the dir exists" branch ran `harbor job resume` on four *finished* jobs:
+Harbor skipped all 20 trials, rewrote the job-level `config.json`/`lock.json`/`result.json`
+(with the stored config, `agent_timeout_multiplier` absent), and `yuka analyze` re-reported the
+invalid 2026-11-02 numbers as if new; every cell ended `rc=0` 40 s after the server came up.
+Fixes: the old dirs and their analyses now live in `$JOBS_DIR/invalid/zombie-agents/` (with a
+README), the generated job script refuses a cell whose job dir has a final `result.json`
+(`YUKA_RESUME_FINISHED=1` overrides), and `yuka tsubame plan` warns on the login node when a
+cell's job dir is already finished. Lesson for the rules above: before any rerun, `ls
+$JOBS_DIR | grep <experiment>` and move what is there.
+
+**Rerun (job 9252093, node_q, submitted 2026-11-04 07:46, queued 17 min, ran 08:03–10:17 on
+r8n6, 2 h 14 min, ≈0.49 pt by the charging rule; 0.8 deducted at submission).** Full write-up:
+`docs/examples/tsubame-strat-run2-report.md`. All 20 trials finished, 52 of 52 steps have a verifier
+result, no agent timeout (longest step 3313 s, 10 of 48 above 1200 s, 2 above the old 1800 s cap),
+so the kill path was never exercised; the maintainer canary passed. Strict passes on the 12 chain
+steps: vanilla 11, plan-first 9, tdd 9, maintainer 8; the two old chains were solved by every
+strategy on every step. The new artefact: the 16k reply cap. The 27B's reasoning filled the cap in
+32 replies across 22 steps, and when three capped replies follow each other mini-swe-agent exits
+with `RepeatedFormatError`: 5 steps died that way after ≈20 min of reading code and writing none
+(cronspec/zones ×2, cronspec/schedule, jpatch/diff ×2), and the steps after them inherit the
+failing tests. The whole pass was 15 min faster than run 1 despite the doubled step budget: no
+zombie traffic (server 274 output tok/s averaged over busy minutes, 6.4 running requests). Before
+the next pass: raise `max_tokens` (32k) and mini-swe-agent's format-error limit, or add a
+no-thinking cell; surface the agent exit status in `steps.csv`; look at cronspec/zones once
+more (eight cells over two runs, zero passes, each surviving cell missing a different test).
+
+**Third run (job 9254295, node_q, submitted 2026-11-04 11:06, queued 6 h 22 min, ran
+17:28–20:10 on r6n2, 2 h 42 min, ≈0.57 pt by the charging rule; 0.8 deducted at submission).**
+Full write-up: `docs/examples/tsubame-strat-report.md`. Configuration as prepared: `max_tokens:
+32768`, `config.agent.max_consecutive_format_errors: 6`, 3600 s steps, 2 trials per cell. For the
+first time no step was ended by an artefact of the harness: 52 of 52 steps have a verifier
+result, the reply cap was hit 7 times (run 2: 32) and never ended a step, and the only three
+timeouts are the three cronspec/zones steps that ran to 3600 s (vanilla, tdd, maintainer); each
+kill reported `found 4, left 0`, so the kill path has now worked under a real run. Strict passes on
+the 12 chain steps: vanilla 11, plan-first 12, tdd 10, maintainer 12; every loss is on cronspec.
+Two zones passes came from agents that did not finish: maintainer's was killed at 3600 s while
+re-verifying with its own tests green, plan-first's ended at 2841 s on
+`ContextWindowExceededError` (122k prompt tokens + 32k reserved > 131,072) with its tests green
+since message 50 of 78; both workspaces pass all hidden tests, which is what a step scores.
+Totals: 1241 model calls, 49 s and 1830 output tokens per call, 17.1 agent-hours (run 2: 13.6),
+19 of 48 steps above 1200 s and 10 above 1800 s; server 252 output tok/s over busy minutes, 6.6
+running requests. The new `agent_exit` column recorded its first non-mini-swe-agent-native
+status (`ContextWindowExceededError`, the run's only "agent gave up" step). The job dirs are
+still under `$JOBS_DIR/tsubame-strat__*` (move them to `archive/tsubame-strat-2026-11-04-cap32k/`
+before any resubmission; `yuka tsubame plan` will refuse the cells until then); local copies in
+`jobs/`, analysis in `analysis/tsubame-strat/`, the run-2 copies under
+`jobs/archive/tsubame-strat-2026-11-04-cap16k/` and `analysis/tsubame-strat-2026-11-04-cap16k/`.
+What the next spend should buy is attempts (three per cell, ≈8 h node_q, ≈1.7 pt), since at one
+attempt the ranking is decided by cronspec/zones and one tdd miss; see the report. Any
+submission needs a go-ahead.
+
 ## Full runs
 
 One Harbor job (= one matrix cell) per allocation. The job script runs
@@ -410,9 +464,17 @@ uv run yuka tsubame plan configs/harbor/generated/tsubame-pilot/manifest.json --
 bash build/qsub/tsubame-pilot/submit_all.sh                     # or submit_chain.sh <script> 2 for >24 h cells
 ```
 
-Re-submitting a cell's script resumes it (`harbor job resume -p`), and each allocation ends
-with `yuka analyze` on that job so partial results are always available under
-`$JOBS_DIR/analysis/<job>`. Download `$JOBS_DIR` to the laptop for the full analysis.
+Re-submitting a cell's script resumes an *unfinished* cell (`harbor job resume -p`: trials that
+already have a `result.json` are skipped and the job dir's stored `config.json` is used, not the
+regenerated one), and each allocation ends with `yuka analyze` on that job so partial results are
+always available under `$JOBS_DIR/analysis/<job>`. A cell whose job dir already holds a job-level
+`result.json` is refused by the script (rc 3): a rerun of a finished experiment under the same
+name would run nothing (job 9249332, below). Move the old job dir and its
+`$JOBS_DIR/analysis/<job>` to `$JOBS_DIR/invalid/<reason>/` first, or change the experiment
+name; `yuka tsubame plan` on the login node warns about such dirs, and `YUKA_RESUME_FINISHED=1`
+overrides the refusal. Finished valid runs go to `$JOBS_DIR/archive/<experiment>-<date>-<tag>/`
+(with their `analysis/<job>` dirs and a README), discarded ones to `$JOBS_DIR/invalid/<reason>/`.
+Download `$JOBS_DIR` to the laptop for the full analysis.
 
 Sizing: a `node_f` hour is ≈1 point at full use. Measured on 2026-10-29: Qwen3.8-27B-FP8 on a
 single H100 (`node_q`, 0.25 pt/h) and Qwen3.8-Flash-Next-FP8 with TP 4 on `node_f` both served
