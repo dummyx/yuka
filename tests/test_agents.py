@@ -176,3 +176,147 @@ def test_zombie_rehearsal_reports_leftovers_and_blocks_until_cancelled(tmp_path)
     with pytest.raises(asyncio.TimeoutError):
         asyncio.run(harbor_like())
     assert [(" count " in c["command"], " kill " in c["command"]) for c in env.calls] == [(True, False), (False, False), (False, True)]
+
+
+# ---- Terminus-2: the tmux session must die with a cancelled step and come back for the next one
+
+
+class FakeSession:
+    def __init__(self, alive=True):
+        self.alive = alive
+        self.keys = []
+
+    async def is_session_alive(self):
+        return self.alive
+
+    async def get_incremental_output(self):
+        return "$ "
+
+    async def send_keys(self, keys, block=False, min_timeout_sec=0.0, max_timeout_sec=180.0):
+        self.keys.append(list(keys))
+
+
+def _t2(**kw):
+    from yuka.harbor.agents import Terminus2KillOnCancel
+
+    return Terminus2KillOnCancel(logs_dir="/tmp/yuka-test-logs", model_name="openai/x",
+                                model_info={"max_tokens": 131072, "max_input_tokens": 120000, "max_output_tokens": 8192,
+                                            "input_cost_per_token": 0.0, "output_cost_per_token": 0.0}, **kw)
+
+
+def test_cancelled_terminus_step_kills_the_pane_shells_and_the_session(monkeypatch):
+    import base64
+
+    from harbor.agents.terminus_2.terminus_2 import Terminus2
+
+    class Env(FakeEnv):
+        async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+            self.calls.append({"command": command, "timeout_sec": timeout_sec})
+            if "list-panes" in command:
+                return SimpleNamespace(return_code=0, stdout="4242\n4243\n", stderr="")
+            return SimpleNamespace(return_code=0, stdout="5 0\n", stderr="")
+
+    async def cancelled_run(self, instruction, environment, context):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(Terminus2, "run", cancelled_run)
+    env = Env()
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(_t2().run("do it", env, context=None))
+    panes, kill, kill_session = env.calls
+    assert panes["command"].startswith("tmux list-panes -s -t terminus-2 -F '#{pane_pid}'")
+    # the pane shells are `bash --login`: nothing in their command line to match, so they go by pid, descendants included
+    assert "python3 -c" in kill["command"] and kill["command"].rstrip().endswith(
+        " kill " + base64.b64encode(b"pid:4242").decode() + " " + base64.b64encode(b"pid:4243").decode())
+    assert kill_session["command"].startswith("tmux kill-session -t terminus-2")
+    assert all(c["timeout_sec"] == 30 for c in env.calls)
+
+
+def test_terminus_without_panes_still_kills_the_session(monkeypatch):
+    class Env(FakeEnv):
+        async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+            self.calls.append({"command": command, "timeout_sec": timeout_sec})
+            return SimpleNamespace(return_code=1, stdout="", stderr="no server running")
+
+    env = Env()
+    out = asyncio.run(_t2()._kill_session(env))
+    assert out == "0 0 0" and [("list-panes" in c["command"], "kill-session" in c["command"]) for c in env.calls] == [(True, False), (False, True)]
+
+
+def test_terminus_kill_failure_is_logged_not_raised():
+    class BrokenEnv(FakeEnv):
+        async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+            raise RuntimeError("sandbox gone")
+
+    assert asyncio.run(_t2()._kill_session(BrokenEnv())).startswith("error:")
+
+
+def test_terminus_recreates_a_dead_session_before_the_next_step(monkeypatch):
+    from harbor.agents.terminus_2.terminus_2 import Terminus2
+
+    setups = []
+
+    async def fake_setup(self, environment):
+        setups.append(environment)
+        self._session = FakeSession(alive=True)
+
+    async def quiet_run(self, instruction, environment, context):
+        return None
+
+    monkeypatch.setattr(Terminus2, "setup", fake_setup)
+    monkeypatch.setattr(Terminus2, "run", quiet_run)
+    agent = _t2()
+    env = FakeEnv()
+    agent._session = FakeSession(alive=True)
+    asyncio.run(agent.run("step 1", env, context=None))
+    assert setups == [] and env.calls == []
+    agent._session.alive = False   # the previous step timed out and the session was killed
+    asyncio.run(agent.run("step 2", env, context=None))
+    assert setups == [env] and agent._session.alive
+
+
+def test_terminus_zombie_rehearsal_counts_leftovers_types_a_stand_in_and_blocks(tmp_path):
+    import base64
+
+    from yuka.harbor.agents import Terminus2ZombieRehearsalAgent
+
+    class Env(FakeEnv):
+        left = "0"
+
+        async def exec(self, command, user=None, env=None, cwd=None, timeout_sec=None):
+            self.calls.append({"command": command, "timeout_sec": timeout_sec})
+            if " count " in command:
+                return SimpleNamespace(return_code=0, stdout=f"{self.left} {self.left}\n", stderr="")
+            if "list-panes" in command:
+                return SimpleNamespace(return_code=0, stdout="77\n", stderr="")
+            return SimpleNamespace(return_code=0, stdout="3 0\n", stderr="")
+
+    from harbor.models.agent.context import AgentContext
+
+    agent = Terminus2ZombieRehearsalAgent(logs_dir=tmp_path)   # modelless: model_name and model_info default
+    assert Terminus2ZombieRehearsalAgent.name() == "terminus2-zombie-rehearsal"
+    Terminus2ZombieRehearsalAgent.check_model_credentials(None, kwargs={}, env={})
+    agent._session = FakeSession()
+
+    # leftovers from the previous step: report them and fail the step before typing anything
+    env = Env()
+    env.left = "2"
+    with pytest.raises(RuntimeError, match="2 agent processes survived"):
+        asyncio.run(agent.run("x", env, AgentContext()))
+    assert (tmp_path / _ZOMBIE_REPORT).read_text() == "2\n" and len(env.calls) == 1 and agent._session.keys == []
+
+    # clean sandbox: type the stand-in into the pane and block until Harbor's timeout cancels; then kill
+    async def harbor_like():
+        await asyncio.wait_for(agent.run("x", env, AgentContext()), timeout=0.2)
+
+    env = Env()
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(harbor_like())
+    assert (tmp_path / _ZOMBIE_REPORT).read_text() == "0\n"
+    count = env.calls[0]
+    for mark in (b"YUKA_TERMINUS2_STAND_IN", b"sleep 36000"):
+        assert base64.b64encode(mark).decode() in count["command"]
+    assert agent._session.keys == [["(exec -a YUKA_TERMINUS2_STAND_IN bash -c 'sleep 36000 & wait')", "Enter"]]
+    assert [("list-panes" in c["command"], " kill " in c["command"], "kill-session" in c["command"]) for c in env.calls[1:]] == [
+        (True, False, False), (False, True, False), (False, False, True)]
+    assert base64.b64encode(b"pid:77").decode() in env.calls[2]["command"]

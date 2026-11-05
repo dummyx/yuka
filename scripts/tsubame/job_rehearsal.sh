@@ -1,13 +1,13 @@
 #!/bin/bash
 #$ -cwd
 #$ -l cpu_4=1
-#$ -l h_rt=00:45:00
+#$ -l h_rt=01:00:00
 #$ -N yuka-rehearsal
 #$ -j y
 #$ -o logs/
 # CPU-only rehearsal of everything a model run depends on except the model server, run BEFORE any
 # GPU job that follows a change to the sandbox backend, the job scripts, Harbor or the tasks.
-# Each check prints "PASS ..." or "FAIL ..."; the job exits 1 if anything failed. ≈0.015 pt/h, ≈30 min.
+# Each check prints "PASS ..." or "FAIL ..."; the job exits 1 if anything failed. ≈0.015 pt/h, ≈35 min.
 #   1. sandbox DNS, pre-baked mini-swe-agent toolchain, writable-overlay headroom (apptainer exec)
 #   2. Harbor's staging dir is NOT on XFS (fakeroot inode reuse) and /dev/shm is noexec here
 #   3. oracle on dev + both chains, 5 attempts (≈60 upload rounds): every step rewarded 1, no exception
@@ -15,6 +15,8 @@
 #      unless the agent passes timeout_sec (found the expensive way on 2026-10-30)
 #   5. deliberate agent timeouts on one chain (ZombieRehearsalAgent): the cancelled step's agent
 #      must be gone before the next step starts (8/48 steps corrupted by survivors on 2026-11-02)
+#   6. the same with Terminus-2 (Terminus2ZombieRehearsalAgent): the pane's command and the tmux
+#      session must be gone and a new session up for the next step (added 2026-11-05)
 # History: the 2026-10-29 version of this script (oracle, 2 trials, 76 s) passed while 1, 3 and 4
 # were broken for real runs — too few upload rounds, nothing slow. Hence the repetitions here.
 set -uo pipefail
@@ -74,7 +76,7 @@ for r in glob.glob(f"{d}/*/steps/*/agent/zombies_left.txt"):
 print(f"   steps {steps}, timed out {timed_out}, reports {reports}, clean {clean}")
 sys.exit(0 if steps and steps == timed_out == reports == clean else 1)
 PY
-    grep -h "killed sandboxed mini-swe-agent" "$dir"/*/trial.log 2>/dev/null | sed 's/^/   /' | head -3
+    grep -h "killed sandboxed mini-swe-agent\|killed sandboxed Terminus-2" "$dir"/*/trial.log 2>/dev/null | sed 's/^/   /' | head -3
     return
   fi
   n_tr=$(ls -d "$dir"/*__*/ 2>/dev/null | wc -l)
@@ -98,6 +100,8 @@ echo "--- 5. one 660 s exec ($(date))"
 for job in $(run_experiment configs/experiments/tsubame-rehearsal-exec.yaml tsubame-rehearsal-exec); do check_cell "$job"; done
 echo "--- 6. deliberate agent timeouts, kill-on-cancellation ($(date))"
 for job in $(run_experiment configs/experiments/tsubame-rehearsal-zombie.yaml tsubame-rehearsal-zombie); do check_cell "$job" zombies; done
+echo "--- 7. deliberate agent timeouts with Terminus-2, tmux session kill ($(date))"
+for job in $(run_experiment configs/experiments/tsubame-rehearsal-zombie-t2.yaml tsubame-rehearsal-zombie-t2); do check_cell "$job" zombies; done
 
 echo "--- leftover harbor tmp: $(ls "$YUKA_GS/tmp" 2>/dev/null | wc -l) dirs (this job's is removed on exit)"
 echo "rehearsal end $(date): $FAILS failure(s)"

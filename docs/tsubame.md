@@ -221,13 +221,17 @@ downloads, every step must score 1, no exception), one 660 s exec through Harbor
 (`configs/experiments/tsubame-rehearsal-exec.yaml`, `yuka.harbor.agents:SlowExecAgent`), and
 deliberate agent timeouts on one chain (`configs/experiments/tsubame-rehearsal-zombie.yaml`,
 `yuka.harbor.agents:ZombieRehearsalAgent`: the cancelled step's agent must be gone before the
-next step starts, see the strategy pass below; ≈10 min). Run it
+next step starts, see the strategy pass below; ≈10 min), and the same with Terminus-2
+(`configs/experiments/tsubame-rehearsal-zombie-t2.yaml`,
+`yuka.harbor.agents:Terminus2ZombieRehearsalAgent`: the pane's command and the tmux session
+must be gone and a new session up; ≈10 min, added 2026-11-05). Run it
 after any change to the sandbox backend, Harbor, the job scripts or the tasks, before the GPU
 job. The 2026-10-29 predecessor (oracle, two trials, 76 s) passed while the inode-reuse race and
 the 600 s exec cap were both live: too few upload rounds and nothing slow. Both experiments also
 run on prg with `SANDBOX_TYPE=docker` (tasks materialised with `--tag latest`) to check the
 plumbing for free; Docker has neither failure mode, so only the singularity run is the rehearsal.
-First run (2026-10-31, job 9208605, cpu_4, 12.7 min, 0.01 pt): every check passed except the
+Third full run (2026-11-05, job 9265984, cpu_4, 30 min, <0.01 pt, the Terminus-2 part included):
+0 failures. First run (2026-10-31, job 9208605, cpu_4, 12.7 min, 0.01 pt): every check passed except the
 660 s exec, which failed for the wrong reason: hello-yuka's own agent timeout is 600 s and
 Harbor's `wait_for` fired before the backend could. The exec experiment now sets
 `timeout_multiplier: 2.0` (1200 s) so only a backend cut can fail it; the oracle part gave 15
@@ -502,9 +506,18 @@ one H100 and reserve `node_f` for the MoE.
   not match itself; by pid rather than process group because only the singularity exec server's
   GNU `timeout` wrapper guarantees a group per exec, and the exec server must survive). The
   rehearsal's part 3 (`tsubame-rehearsal-zombie.yaml`, `ZombieRehearsalAgent`) exercises exactly
-  this path with deliberate timeouts on a chain. Terminus-2 issues short tmux execs and is not
-  affected the same way, but its tmux session also survives a timeout; check before relying on
-  it in chains.
+  this path with deliberate timeouts on a chain. Terminus-2 has the same hole in another shape:
+  Harbor creates its tmux session once per trial (`setup()`), never kills it (`TmuxSession.stop()`
+  only closes the asciinema recording), and after a timeout the command the model last typed
+  keeps running in the pane while the next step types into that pane. Since 2026-11-05
+  `yuka.harbor.agents:Terminus2KillOnCancel` (the `import_path` of every terminus-2 entry in
+  `configs/experiments/`) kills the pane shells and their descendants by pid, then the session,
+  and starts a new session when the next step finds the old one dead; the rehearsal's part 7
+  (`tsubame-rehearsal-zombie-t2.yaml`, `Terminus2ZombieRehearsalAgent`) types a marked
+  long-running stand-in into the pane and times out, like part 6 does for mini-swe-agent.
+  Proven on the cluster the same day (job 9265984, cpu_4, 09:28–09:58, the whole rehearsal
+  0 failures, <0.01 pt): each of the three timed-out steps killed 1 pane with 8 processes
+  found and 0 left, the next step found 0 leftovers and started a new session.
 
 From Harbor issues #1712 (DNS stripped under `--containall`), #1713 (60 s health timeout),
 #3350 (600 s exec cap), #3351 (FUSE orphans) and PR #2950 (full Apptainer env with Slurm

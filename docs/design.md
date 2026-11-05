@@ -242,7 +242,7 @@ src/yuka/
   serving.py       `yuka serve`: SGLang/vLLM server lifecycle (native venv or Apptainer), API key, readiness
   cli.py           `yuka` CLI
   analysis/        loader, trajectory, code, hygiene, maintainability, stats, report, run
-  harbor/          dataset metric.py, job plugin, agent variants (agents.py: mini-swe-agent + mcp fix, exec budget, kill on step timeout, modelless rehearsal agents)
+  harbor/          dataset metric.py, job plugin, agent variants (agents.py: mini-swe-agent + mcp fix, exec budget, kill on step timeout; Terminus-2 with its tmux session killed on step timeout and recreated for the next step; modelless rehearsal agents for both)
 tasks/             datasets (see above)
 configs/           experiments/*.yaml, strategies/*.yaml + prompts, serving/*.yaml, generated Harbor configs
 serving/           hash-locked SGLang environment for the RTX 5090 host

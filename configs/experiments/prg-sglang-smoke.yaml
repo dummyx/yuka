@@ -24,6 +24,7 @@ models:
 agents:
   - name: terminus-2
     label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel   # kills the tmux session when a step times out
   - name: mini-swe-agent
     label: mswea
     import_path: yuka.harbor.agents:MiniSweAgentMcpFix   # adds the `mcp` package LiteLLM needs

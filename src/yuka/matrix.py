@@ -16,7 +16,7 @@ from .serving import expand as expand_env
 from .strategies import Strategy, find_strategy
 from .util import deep_merge, read_yaml, slugify, write_json, write_yaml
 
-MODELLESS_AGENTS = {"oracle", "nop", "slow-exec", "zombie-rehearsal"}   # the last two: yuka.harbor.agents rehearsal agents
+MODELLESS_AGENTS = {"oracle", "nop", "slow-exec", "zombie-rehearsal", "terminus2-zombie-rehearsal"}   # the last three: yuka.harbor.agents rehearsal agents
 
 
 class ModelSpec(BaseModel):

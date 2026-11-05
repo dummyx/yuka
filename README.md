@@ -111,7 +111,8 @@ chains, 27B) took two runs. The first (2026-11-02, `docs/examples/tsubame-strat-
 was only partly valid: 13 of 48 chain steps hit the 30-min agent timeout on the two new chains,
 and a timed-out step's agent turned out to survive into the next step of its chain (Harbor
 cancels the coroutine, not the sandboxed process), invalidating 8 later steps. The wrapper now
-kills the agent on cancellation (a rehearsal cell with deliberate timeouts exercises that path)
+kills the agent on cancellation (a rehearsal cell with deliberate timeouts exercises that path;
+Terminus-2 gets the same treatment for its tmux session, with its own rehearsal cell)
 and caps one reply at 16k tokens. The rerun with 60-min steps (2026-11-04,
 `docs/examples/tsubame-strat-run2-report.md`) had no timeout and no zombie: strict passes on 12
 chain steps were vanilla 11, plan-first 9, tdd 9, maintainer 8, with both old chains solved by

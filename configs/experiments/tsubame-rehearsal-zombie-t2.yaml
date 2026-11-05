@@ -1,0 +1,31 @@
+# CPU-only rehearsal, part 4: deliberate agent timeouts on one chain with Terminus-2, no model.
+# Terminus-2 keeps one tmux session per trial and Harbor never kills it, so after an agent timeout
+# the command the model last typed keeps running in the pane and the next step types into it.
+# yuka.harbor.agents:Terminus2KillOnCancel kills the pane shells and the session on cancellation
+# and starts a new session for the next step; Terminus2ZombieRehearsalAgent (a subclass, no model)
+# types a stand-in for a long command into the pane on every step (argv[0] carries a mark, a
+# sleeping child carries none) and waits for the agent timeout; the next step counts what survived
+# into steps/<step>/agent/zombies_left.txt and checks the session is alive. Every count must be 0;
+# every step records an AgentTimeoutError by design and rewards are meaningless. Same timing as
+# part 3: agent_timeout_multiplier 0.1, one trial on the ratelimit chain, three steps, ≈10 min.
+name: tsubame-rehearsal-zombie-t2
+description: Deliberate agent timeouts on one chain with Terminus-2 (tmux session kill-on-cancellation check), no model.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: 1
+n_concurrent_trials: 1
+timeout_multiplier: 1.0
+agent_timeout_multiplier: ${YUKA_ZOMBIE_TIMEOUT_MULT:-0.1}
+environment:
+  type: ${SANDBOX_TYPE:-singularity}
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/chains
+    task_names: ["ratelimit"]
+agents:
+  - name: terminus2-zombie-rehearsal
+    label: terminus2-zombie
+    import_path: yuka.harbor.agents:Terminus2ZombieRehearsalAgent
+strategies: [vanilla]

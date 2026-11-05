@@ -10,6 +10,7 @@ from typing import Any
 
 from harbor.agents.base import BaseAgent
 from harbor.agents.installed.mini_swe_agent import _MINI_SWE_AGENT_PYTHON_VERSION, MiniSweAgent
+from harbor.agents.terminus_2.terminus_2 import Terminus2
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
@@ -35,13 +36,17 @@ _DEFAULT_EXEC_TIMEOUT_SEC = 7200
 # killer match (and kill) its own wrapper. Killing goes by pid over the matched processes and
 # their descendants (the agent's own bash commands carry no mark), not by process group: with the
 # singularity exec server every exec is its own group because GNU `timeout` calls setpgid, but no
-# other backend promises that, and the exec server must survive. Printed: processes found, left.
+# other backend promises that, and the exec server must survive. A mark of the form ``pid:<n>``
+# matches that process itself instead of a command line (Terminus-2's tmux pane shells, whose
+# command line is just ``bash --login``). Printed: processes found, left.
 _AGENT_CMDLINE_MARK = "mini-swe-agent --yolo"
 _KILL_TIMEOUT_SEC = 30
-# argv: <count|kill> <base64 mark>...
+# argv: <count|kill> <base64 mark>...   (a mark "pid:<n>" names a process instead of a command line)
 _PROC_SCAN_SCRIPT = r'''
 import base64, os, signal, sys, time
 mode, marks = sys.argv[1], [base64.b64decode(m) for m in sys.argv[2:]]
+pids = {int(m[4:]) for m in marks if m.startswith(b"pid:")}
+marks = [m for m in marks if not m.startswith(b"pid:")]
 me = os.getpid()
 def procs():
     out = {}
@@ -61,7 +66,7 @@ def targets():
     while p in ps and p not in mine:
         mine.add(p)
         p = ps[p][0]
-    hit = {pid for pid, (_, cmd) in ps.items() if pid not in mine and any(m in cmd for m in marks)}
+    hit = {pid for pid, (_, cmd) in ps.items() if pid not in mine and (pid in pids or any(m in cmd for m in marks))}
     grow = True
     while grow:
         grow = False
@@ -81,6 +86,14 @@ if mode == "kill":
         time.sleep(3)
 print(len(first), len(targets()))
 '''
+
+
+async def _scan_sandbox(environment: BaseEnvironment, mode: str, marks: tuple[str, ...]) -> str:
+    """Run the /proc scan in the sandbox (``count`` or ``kill``); returns ``"<found> <left>"`` (see module note)."""
+    args = " ".join(base64.b64encode(m.encode()).decode() for m in marks)
+    command = f"python3 -c {shlex.quote(_PROC_SCAN_SCRIPT)} {mode} {args}"
+    result = await environment.exec(command=command, timeout_sec=_KILL_TIMEOUT_SEC)
+    return (getattr(result, "stdout", "") or "").strip()
 
 
 class MiniSweAgentMcpFix(MiniSweAgent):
@@ -129,10 +142,7 @@ class MiniSweAgentMcpFix(MiniSweAgent):
 
     async def _scan_sandbox(self, environment: BaseEnvironment, mode: str, marks: tuple[str, ...]) -> str:
         """Run the /proc scan in the sandbox; returns ``"<found> <left>"`` (see module note)."""
-        args = " ".join(base64.b64encode(m.encode()).decode() for m in marks)
-        command = f"python3 -c {shlex.quote(_PROC_SCAN_SCRIPT)} {mode} {args}"
-        result = await environment.exec(command=command, timeout_sec=_KILL_TIMEOUT_SEC)
-        return (getattr(result, "stdout", "") or "").strip()
+        return await _scan_sandbox(environment, mode, marks)
 
     async def _kill_agent_processes(self, environment: BaseEnvironment) -> str:
         """TERM then KILL every process in the sandbox whose command line is the agent's, and its children.
@@ -268,3 +278,110 @@ class SlowExecAgent(BaseAgent):
             raise RuntimeError(f"slow exec of {self._sleep_sec}s did not complete normally "
                                f"(rc={getattr(result, 'return_code', '?')}, stdout={out[-200:]!r}); "
                                "the sandbox backend cuts long execs short")
+
+
+# Terminus-2 keeps one tmux session per trial (Harbor calls setup() once, run() once per chain step)
+# and nothing in Harbor ever kills it: TmuxSession.stop() only closes the asciinema recording. On
+# an agent timeout the step's coroutine is cancelled, but the command the model last typed into the
+# pane keeps running, and the next step's keystrokes go into that same pane, into that command's
+# stdin. The wrapper below kills the pane's processes and the session on cancellation and starts
+# a fresh session when the next step finds the old one gone.
+_T2_STAND_IN_MARK = "YUKA_TERMINUS2_STAND_IN"
+
+
+class Terminus2KillOnCancel(Terminus2):
+    """Terminus-2 whose tmux session dies with a cancelled step and is recreated for the next one.
+
+    ``name()`` stays ``terminus-2`` (it is also the tmux session name), so Harbor's model-info
+    handling, the prompt templates and the analysis see a plain Terminus-2. On
+    ``asyncio.CancelledError`` (Harbor's agent timeout) the wrapper lists the session's pane shells,
+    TERM-then-KILLs them and every descendant through the /proc scan, then kills the tmux session;
+    the next ``run()`` sees a dead session and calls ``setup()`` again (a new TmuxSession, fresh
+    pane log and incremental-output state). Everything else is inherited.
+    """
+
+    async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        if self._session is not None and not await self._session.is_session_alive():
+            self.logger.warning("tmux session from the previous step is gone (killed after a timeout); starting a new one")
+            await self.setup(environment)
+        try:
+            await self._run_agent(instruction, environment, context)
+        except asyncio.CancelledError:
+            await asyncio.shield(self._kill_session(environment))
+            raise
+
+    async def _run_agent(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        """Harbor's run; :class:`Terminus2ZombieRehearsalAgent` keeps it and swaps the agent loop."""
+        await super().run(instruction, environment, context)
+
+    async def _kill_session(self, environment: BaseEnvironment) -> str:
+        """Kill the pane shells (and descendants) of this agent's tmux session, then the session itself.
+
+        Returns ``"<panes> <found> <left>"`` or the failure, for the trial log; never raises, since
+        it runs while the step's cancellation is already propagating.
+        """
+        name = shlex.quote(self.name())
+        try:
+            panes = await environment.exec(command=f"tmux list-panes -s -t {name} -F '#{{pane_pid}}' 2>/dev/null; true",
+                                           timeout_sec=_KILL_TIMEOUT_SEC)
+            pids = [p for p in (getattr(panes, "stdout", "") or "").split() if p.isdigit()]
+            out = await _scan_sandbox(environment, "kill", tuple(f"pid:{p}" for p in pids)) if pids else "0 0"
+            await environment.exec(command=f"tmux kill-session -t {name} 2>/dev/null; true", timeout_sec=_KILL_TIMEOUT_SEC)
+            self.logger.warning(f"step cancelled: killed sandboxed Terminus-2 tmux session {name} (panes, processes found, left): {len(pids)} {out}")
+            return f"{len(pids)} {out}"
+        except Exception as exc:  # noqa: BLE001 - best effort during cancellation
+            self.logger.warning(f"step cancelled: could not kill sandboxed Terminus-2 tmux session {name}: {exc!r}")
+            return f"error: {exc!r}"
+
+
+class Terminus2ZombieRehearsalAgent(Terminus2KillOnCancel):
+    """Modelless Terminus-2 rehearsal agent that times out on purpose (the tmux analogue of
+    :class:`ZombieRehearsalAgent`).
+
+    On every step it first counts the processes left over from the previous step (the stand-in's
+    mark and its sleeping child) and checks the tmux session is alive, writes the count to
+    ``zombies_left.txt`` in the step's agent dir and raises when it is not zero. Then it types a
+    stand-in for a long-running command into the pane (a bash whose argv[0] carries the mark, with
+    an unmarked sleeping child) and waits until Harbor's agent timeout cancels the step. Run it on a
+    chain under a small ``agent_timeout_multiplier``
+    (``configs/experiments/tsubame-rehearsal-zombie-t2.yaml``); every step records an
+    ``AgentTimeoutError`` by design and rewards are meaningless; the check is every count 0. No
+    model, no GPU; tmux must be in the image (it is in yuka-base).
+    """
+
+    def __init__(self, logs_dir: Any, model_name: str | None = None, model_info: dict[str, Any] | None = None, **kwargs: Any) -> None:
+        model_info = model_info or {"max_tokens": 131072, "max_input_tokens": 120000, "max_output_tokens": 8192,
+                                    "input_cost_per_token": 0.0, "output_cost_per_token": 0.0}
+        super().__init__(logs_dir=logs_dir, model_name=model_name or "openai/rehearsal", model_info=model_info, **kwargs)
+        self._rehearsal_env: BaseEnvironment | None = None
+
+    @staticmethod
+    def name() -> str:
+        return "terminus2-zombie-rehearsal"
+
+    @classmethod
+    def check_model_credentials(cls, connection: Any, *, kwargs: Any, env: Any, explicit_env: Any = None) -> None:
+        return None   # no model: Harbor's pre-run check would otherwise demand an API key
+
+    async def _run_agent(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        self._rehearsal_env = environment
+        await super()._run_agent(instruction, environment, context)
+
+    async def _run_agent_loop(self, initial_prompt: str, chat: Any, original_instruction: str = "") -> None:
+        environment, session = self._rehearsal_env, self._session
+        if environment is None or session is None:
+            raise RuntimeError("rehearsal agent loop entered without an environment or a tmux session")
+        out = await _scan_sandbox(environment, "count", (_T2_STAND_IN_MARK, _ZOMBIE_CHILD_MARK))
+        left = int(out.split()[-1]) if out.split() and out.split()[-1].isdigit() else -1
+        Path(self.logs_dir).mkdir(parents=True, exist_ok=True)
+        (Path(self.logs_dir) / _ZOMBIE_REPORT).write_text(f"{left}\n")
+        self.logger.warning(f"zombie rehearsal: {left} agent processes left over from the previous step (scan: {out!r})")
+        if left != 0:
+            raise RuntimeError(f"{left} agent processes survived the previous step's cancellation (scan: {out!r})")
+        if not await session.is_session_alive():
+            raise RuntimeError("the tmux session is not alive at the start of the step")
+        stand_in = f"(exec -a {shlex.quote(_T2_STAND_IN_MARK)} bash -c {shlex.quote(f'{_ZOMBIE_CHILD_MARK} & wait')})"
+        await session.send_keys([stand_in, "Enter"], block=False)
+        await asyncio.sleep(_ZOMBIE_SLEEP_SEC)   # Harbor's agent timeout is expected to cancel this
+        raise RuntimeError("the stand-in command outlived Harbor's agent timeout without being cancelled; "
+                           "lower agent_timeout_multiplier")
