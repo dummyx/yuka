@@ -1,0 +1,95 @@
+# Matched hand-off pairs on prg (prepared 2026-12-01, user "Yes, prepare it"; free, no points). docs/design.md,
+# "Benchmark v2 architecture", item 3: which property of inherited work changes what the successor does.
+# One next step, done by the 27B on prg (vanilla), on inherited states that differ in ONE controlled property
+# (tasks/derived/prg-q3, built and checked by scripts/seeded/q3_tasks.py; analysis/q3/tasks.csv lists what was checked
+# on every inherited state, analysis/q3/suites.csv the suites the choice was made from):
+#   code    clean (the reference) | lat (seeded latent defects) | dup (duplicated logic) | pad (size control for dup)
+#           | b1..b6 (jpatch: agent-written code on which a chain run later broke earlier behaviour)
+#   tests   n: none beyond the skeleton's import test, which is what a vanilla run leaves
+#           s: a strong suite, the whole tests/ directory of an earlier run, unedited; every case passes on the
+#              code it comes with, so nothing in an inherited state is failing
+#   A  ratelimit bucket -> keyed, txnledger core -> currency: {clean, lat} x {n, s}; both scaffolds; 12 runs each
+#   C  txnledger: dup-n, pad-n; both scaffolds; 12 runs each                                   (A + C: this file, r1 + r2)
+#   B  jpatch merge -> sequences: {clean, b1..b6} x {n, s}; Terminus-2; 8 runs each             (prg-q3-j-r1.yaml, r2)
+# 240 + 112 runs. Protocol, model build, server, effort and budgets are those of the prg matrix and of E50.
+#
+# Why these places. Read before this was written, in the prg matrix under the quoted protocol (E42, E48, E49): at the
+# second step of ratelimit and txnledger nothing breaks earlier behaviour (0 of 126 runs) and almost no new behaviour
+# is missed, so those two outcomes cannot move there; a seeded latent defect survived in 16 of 32 runs under the
+# quoted note (E32). Earlier behaviour is broken at jpatch `sequences` by Terminus-2 only (8 of 21 runs, mini-swe-agent
+# 0 of 23), and there in 6 of 11 runs whose code came without tests against 2 of 10 with tests: an association
+# across different code and strategies. B takes the six code bases without tests and gives each a suite or none.
+# E31 left duplicated logic as the one structural kind with a tendency on rewriting (25.8 against 10.5 lines,
+# p = 0.03, four runs each, not past Holm); C repeats that one contrast with 24 runs a side.
+# A third arm with a weak suite was planned and dropped before the tasks were built: in the candidate runs a suite
+# is either the import test or detects most mutants (ratelimit: 0.00 for every vanilla run, 0.88 to 0.97 for tdd).
+#
+# STATED BEFORE THE RUN (2026-12-01), before E50 was read. Two-sided, 0.05, Holm over the four; every run with the
+# outcome counts; labels permuted within the strata named (scripts/seeded/q3_eval.py, written before the run):
+#   1. B, bases b1..b6: with the suite inherited, fewer runs end with an earlier hidden suite failing than with
+#      none (strata: base).
+#   2. A, code lat: with the suite inherited, the seeded defect is still present at the end (a probe check that
+#      fails on the inherited code still fails) in fewer runs than with none (strata: chain x scaffold).
+#   3. A and B: with the suite inherited, the tests in the end state detect a larger share of the new step's defect
+#      mutants than with none; only mutants that no inherited suite detects count, the same set in every arm
+#      (strata: chain x scaffold x code).
+#   4. C: the share of the inherited code that is rewritten (inherited lines deleted / inherited source lines) is
+#      larger on dup than on pad (strata: scaffold).
+# Described, not tested: strict pass, new behaviour missed, tokens, endings; what becomes of the inherited tests;
+# the share of inherited probe faults left (the jpatch bases carry faults of their own); jpatch from the clean
+# reference; per base and per chain.
+# What it cannot show: one model as successor, vanilla only; one suite per chain (jpatch: per base, mutation score
+# 0.60 to 0.97), so a suite's effect is not separated from that suite's particulars; "tests present" is not separated
+# from "tests that detect"; the six jpatch bases were picked because a run broke on them, so their rate without
+# tests says nothing about code in general, only the difference between arms on the same base does; txnledger's
+# seeded defect is read by one probe check; 1. and 2. need a difference of about 0.3 to show. A prg result.
+# A workspace lost by the harness after the verifier ran is left out of the code read-outs (E47).
+#   setsid -f nohup scripts/prg/q3.sh > logs/q3.out 2>&1 < /dev/null
+name: prg-q3-ab-r1
+description: Matched hand-off pairs, parts A and C - mini-swe-agent and Terminus-2 (vanilla) do the next step on ratelimit and txnledger hand-offs that differ in the inherited code (clean, latent defect, duplicated logic, size control) or the inherited tests (none, a strong suite).
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-6}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: true    # derived tasks carry no image name here; the chain images' layers are reused from the cache
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/derived/prg-q3   # scripts/seeded/q3_tasks.py: one-step hand-offs, earlier requests quoted
+    task_names: ["ratelimit__*", "txnledger__*"]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

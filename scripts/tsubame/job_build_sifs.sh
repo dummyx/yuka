@@ -16,7 +16,7 @@ export PATH="$HOME/.local/bin:$PATH"
 export RAYON_NUM_THREADS=8 UV_CONCURRENT_DOWNLOADS=8 UV_CONCURRENT_INSTALLS=8
 mkdir -p "$SIF_DIR" "$MODELS_DIR" "$HF_HOME" "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR"
 echo "node $(hostname) job ${JOB_ID:-?} start $(date)  T4TMPDIR=${T4TMPDIR:-unset}"
-df -h "${T4TMPDIR:-/tmp}" | tail -n 1
+df -h "${T4TMPDIR:?T4TMPDIR unset: run this only as a job on a compute node (AI-agent policy: never /tmp)}" | tail -n 1
 
 for tar in "${TARS_DIR:-$YUKA_GS/tars}"/*.tar; do
   [ -e "$tar" ] || continue

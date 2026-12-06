@@ -5,7 +5,8 @@
 #$ -N yuka-gputrial
 #$ -j y
 #$ -o logs/
-# Free "trial run" (submit WITHOUT -g: no points, <=3 min, <=2 resource units): proves that the
+# Free "trial run" (submit WITHOUT -g; the USER submits it, an AI agent never does, per the TSUBAME AI-agent policy;
+# no points, <=3 min, <=2 resource units): proves that the
 # vLLM SIF sees the H100 through `apptainer exec --nv` before any node_q/node_f points are spent.
 #   qsub scripts/tsubame/job_gpu_trial.sh
 set -uo pipefail

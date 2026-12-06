@@ -1,0 +1,89 @@
+# Second model on the first gridcalc step (prepared 2026-11-21, user OK "Yes, prepare it"; nothing submitted).
+# Qwen3.6-35B-A3B (configs/tsubame/models/qwen3.6-35b-a3b.env: BF16, node_h, TP=2, thinking at the template default,
+# 8192 thinking tokens per reply; the pilot 9413725 ran it clean) on tasks/first-steps/gridcalc, both scaffolds x
+# {vanilla, plan-first, tdd, maintainer}, six attempts: 48 first steps and 48 hello-yuka canaries in one job. The
+# agents, budgets and strategies are those of tsubame-strat-budget-gridcalc2.yaml (150,000 output tokens and 60 calls
+# per step, reply cap 16,384, 7200 s backstop).
+#
+# Why: every result so far has one model per host; the model factor is what the benchmark lacks. The first step is
+# the one place where the 27B's TSUBAME runs (72 first steps, two samples) compare cleanly with a new model: it has
+# no earlier request to quote, so the 2026-11-19 quoting decision does not split them, and the step, image, suite
+# and budgets are the same. The two quality layers measured there: behaviours the code misses (probe suite) and the
+# share of defect mutants the run's own tests detect. With the 27B, tdd moves the tests in three samples on two hosts
+# (prg-gridcalc-first-r1/-r2, p < 0.0001) and no strategy moves the behaviours missed.
+#
+# Stated before submission (analysis: scripts/gridcalc_model2_eval.py --model2 tsubame-model2-gridcalc-first,
+# written and dry-run before submission). Every run counts, whether or not its hidden suite passed; code the probe
+# cannot import misses all 14 behaviours; two-sided, 0.05, Holm over the two:
+#   1. Qwen3.6-35B-A3B's code misses more stated behaviours after `formulas` than Qwen3.8-27B's (its 72 first steps
+#      in tsubame-strat-budget-gridcalc and -gridcalc2); model labels permuted within scaffold x strategy;
+#   2. within Qwen3.6-35B-A3B, tdd's tests detect more of the 19 defect mutants than vanilla's; strategy labels
+#      permuted within scaffold.
+# Reported, not tested: both models by strategy; each strategy's effect on both outcomes in each model (whether the
+# strategy effects depend on the model); hidden pass rates, importable code, tokens, endings.
+# What it can show: 1 if the pilot's gap (steps passed 13/40 against 26/40, near misses) shows in first-step code;
+# 2 if the tdd effect is not specific to the 27B (12 runs per strategy: about three chances in four at the 27B's
+# TSUBAME difference, +0.16 with sd 0.15; about one in four at half of it). The 27B arm is earlier runs (2026-11-15/20) of the same harness on
+# the same image, not a concurrent control.
+#
+# Sizing: the pilot (16 steps in flight, node_h) ran 7.5 min per step (median) at about 5,000 output tokens a minute
+# per step against the 27B's 2,100; a 27B `formulas` step is about 44k tokens and 21 min. Here 8 cells x 2 in flight =
+# 16, three rounds of first steps: about 1 h with start-up (weights 51 s, server 4.3 min in the pilot), 1.7 h if every
+# step runs to its token budget. h_rt 03:00:00, node_h: 1.2 pt deducted at submission and the most it can cost;
+# about 0.5 pt by the charging rule.
+# Needs on the cluster: tasks/first-steps (copied), `yuka tasks materialize tasks/first-steps --out
+# build/tasks/first-steps --sif-dir "$SIF_DIR"` (pins yuka-task-gridcalc.sif, already staged), and the CPU rehearsal
+# with its new step 10 (oracle on the one-step task under singularity) before the GPU job.
+#   source configs/tsubame.env; source configs/tsubame/models/qwen3.6-35b-a3b.env
+#   uv run yuka matrix configs/experiments/tsubame-model2-gridcalc-first.yaml \
+#       --out configs/harbor/generated/tsubame-model2-gridcalc-first-qwen3.6-35b-a3b
+#   uv run yuka tsubame plan configs/harbor/generated/tsubame-model2-gridcalc-first-qwen3.6-35b-a3b/manifest.json \
+#       --out build/qsub/tsubame-model2-gridcalc-first --model-env configs/tsubame/models/qwen3.6-35b-a3b.env \
+#       --walltime 03:00:00 --n-concurrent 2
+name: tsubame-model2-gridcalc-first
+description: Second model on the first gridcalc step - Qwen3.6-35B-A3B, mini-swe-agent and Terminus-2 x {vanilla, plan-first, tdd, maintainer}, six attempts; 8192 thinking tokens per reply, 150k output tokens and 60 calls per step.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-6}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-2}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 7200 s per step: the budgets below are meant to end a step, not this
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/first-steps   # tasks/first-steps/gridcalc: the chain's first step alone, same image, instruction and hidden suite
+    task_names: ["gridcalc"]
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # output_cost_per_token is the unit of mini-swe-agent's budget, not a price anyone pays: $1 per million output tokens
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"        # 150,000 output tokens per step at the price above; ends the step with LimitsExceeded
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {thinking_token_budget: 8192}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {thinking_token_budget: 8192}}
+      max_length_retries: 2            # three replies cut at max_tokens in one turn end the step (LengthRetriesExceeded)
+      max_turns: 60                    # MaxTurnsReached
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000   # StepTokenBudgetExceeded
+strategies: [vanilla, plan-first, tdd, maintainer]

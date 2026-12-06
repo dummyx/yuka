@@ -1,0 +1,70 @@
+# Qwen3.5-9B as a weaker maintainer, on prg (2026-11-16, no points). Why: five chains pooled show no MaintGap, no
+# SelfBias and no strategy effect with the 27B on both sides, and two hand-written harder steps did not get the 27B
+# off the ceiling; a weaker successor makes the existing hand-offs informative without new tasks, and it is the
+# cell H4 needs (small maintainer, large writer). This config is the first look: the ten hand-offs of the TSUBAME
+# second-model pilot (per chain the human hand-off after the first step and one written by mini-swe-agent with the
+# 27B, vanilla), so that three models can be read on the same tasks: the 27B passed 26 of 40 steps there on
+# TSUBAME, and job 9413725 runs Qwen3.6-35B-A3B on them. No writer tasks.
+# A prg result: SGLang, no thinking cap (thinking at the template default), 131,072 context, two trials in flight.
+# Budgets as on TSUBAME: 150,000 output tokens and 60 calls per step, 16,384 per reply. Run by scripts/prg/model9b.sh
+# after prg-model9b-smoke.yaml (the canary alone) has passed for the scaffold.
+name: prg-model9b-pilot
+description: Qwen3.5-9B as successor on prg - mini-swe-agent and Terminus-2 (vanilla) continue ten hand-offs taken after the first step (two per chain, human and 27B-written on TSUBAME), one attempt.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-1}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: true    # derived tasks carry no image name here; the chain images' layers are reused from the cache
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/derived/tsubame-strat-budget
+    task_names:
+      - cronspec__from-parse__human__dea5851f
+      - cronspec__from-parse__mswea-qwen3.8-27b-fp8-rmed-vanilla__39629a12
+      - jpatch__from-apply__human__14f14329
+      - jpatch__from-apply__mswea-qwen3.8-27b-fp8-rmed-vanilla__2ce823d6
+      - ratelimit__from-bucket__human__4c5bfa5c
+      - ratelimit__from-bucket__mswea-qwen3.8-27b-fp8-rmed-vanilla__42eefd80
+      - txnledger__from-core__human__1dbb9b31
+      - txnledger__from-core__mswea-qwen3.8-27b-fp8-rmed-vanilla__06625751
+  - path: tasks/derived/tsubame-strat-budget-gridcalc
+    task_names:
+      - gridcalc__from-formulas__human__902bc0b7
+      - gridcalc__from-formulas__mswea-qwen3.8-27b-fp8-rmed-vanilla__2ea43680
+models:
+  - name: ${YUKA_MODEL:-openai/Qwen/Qwen3.5-9B}
+    label: qwen3.5-9b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30003/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 131,072 as on TSUBAME; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 131072, max_input_tokens: 114688, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {top_p: 0.95, extra_body: {top_k: 20}}}   # the 27B's sampling defaults; this model ships none
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, top_p: 0.95, extra_body: {top_k: 20}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

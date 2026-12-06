@@ -1,0 +1,82 @@
+# The strategy matrix on prg under the current protocol (2026-11-23, free, no points; user: "Yes, queue it").
+#
+# Why: Yuka is the benchmark scaffold x model x strategy, judged by the overall quality of the code. Since
+# 2026-11-19 later chain steps quote the earlier requests, and no whole-chain sample of the matrix exists under that
+# protocol: the writer passes (prg-strat-budget, tsubame-strat-budget) are unquoted and predate the fourth steps
+# (txnledger `audit`, jpatch `sequences`), and the runs since then read one layer on one step of gridcalc. This run
+# gives every scaffold x strategy cell an end-of-chain quality profile from one sample.
+# Design: the 27B on prg (NVFP4, SGLang, effort medium, cap 16,384, 150,000 output tokens and 60 calls per step),
+# both scaffolds x the four strategies, the whole chains ratelimit (3 steps), txnledger (4) and jpatch (4), one
+# agent does every step, two rounds of two attempts, cells alternating, round 2 in reverse: 96 chains, 352 steps.
+# Left out, because of prg's 65,536-token context and not because of any result: cronspec (mini-swe-agent needs
+# 103-125k for `zones`) and gridcalc (44 of 55 `recalc` steps ended on prg's limits). Both belong to the TSUBAME
+# matrix. prg numbers are not pooled with TSUBAME, and not with unquoted runs.
+#
+# Read per cell (scripts/matrix_profile.py, written and dry-run on prg-strat-budget before this started), every
+# layer side by side, at the end of the chain:
+#   hidden    chains whose every step passed strictly; steps passed
+#   behaviour share of the probe suite's behaviours the code misses at the last probed step (ratelimit `hardening`,
+#             txnledger `persistence`, jpatch `sequences`; a run with no importable code there misses all of them)
+#   tests     share of the defect mutants of the reference at that step that the run's own tests detect
+#   static    size, function length, complexity, duplication, lint findings of the final code
+#   cost      output tokens per chain, steps not ended normally
+# jpatch's probe suite and defect mutants (scripts/probes/probe_jpatch.py, analysis/seeded/mutants_jpatch.csv) were
+# written on 2026-11-23 while this run waited for the effort run, before its first cell: jpatch is read like the others.
+#
+# Stated before the run; two-sided, 0.05, Holm over the three; every run counts:
+#   1. tdd's tests detect a larger share of the mutants than vanilla's (labels permuted within scaffold x chain);
+#   2. the four strategies differ in the share of behaviours missed (between-strategy sum of squares, labels
+#      permuted within scaffold x chain);
+#   3. the two scaffolds differ in the share of behaviours missed (labels permuted within strategy x chain).
+# Everything else is the profile: described with its spread, not tested.
+# What it can show: with 8 chains per cell and chain, differences between single cells do not show; the tests are
+# on the two factors' main effects (48 chains per scaffold, 24 per strategy, each with a probe suite).
+#   scripts/prg/matrix_quote.sh: waits for the effort run, materialises the quoted chains, round 1 -> round 2
+name: prg-matrix-quote-r1
+description: The strategy matrix on prg under the current protocol - mini-swe-agent and Terminus-2 x {vanilla, plan-first, tdd, maintainer} on the whole ratelimit, txnledger and jpatch chains, earlier requests quoted, effort medium, token and call budgets.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-2}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/chains-quoted   # `yuka tasks materialize tasks/chains`: later steps quote the earlier requests
+    exclude_task_names: ["cronspec", "gridcalc"]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, plan-first, tdd, maintainer]

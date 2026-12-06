@@ -1,0 +1,61 @@
+# Writer size on txnledger, fresh sample (prg, 2026-11-17, no points). The second form of the writer-size experiment
+# (prg-size2-*.yaml) gave, for the 27B as maintainer, no overall difference between 27B-written and 9B-written code
+# (runs with both steps passed: 31/40 against 25/36, p = 0.45) but a split by chain: txnledger 17/20 against 10/18
+# (Fisher p = 0.07; per hand-off, permutation p = 0.09), ratelimit 14/20 against 15/18. One chain of two at that level
+# is a tendency found by looking, not a result. This run tests it on code bases the first sample did not contain.
+# Stated before the run: on txnledger, hand-off after `core`, the 27B (mini-swe-agent, vanilla) passes both later
+# steps (`currency`, `persistence`) less often on 9B-written than on 27B-written code. Test on this sample alone:
+# Fisher's exact test on runs and the permutation test on per-hand-off pass rates, two-sided, 0.05; the pooled figure
+# with the first sample is reported next to it, not instead of it.
+#   writers:    27B, 7 attempts per scaffold (prg-size3-writer-27b.yaml); 9B, 16 per scaffold (it passes `core` in
+#               about 9 of 20 runs), both under the budgeted regime, vanilla; one-step chain in build/size3/chains-1
+#   hand-offs:  tasks/derived/prg-size3, new code bases only (no human one: the reference was 6/6 in the first sample)
+#   maintainer: 27B, mini-swe-agent, every hand-off twice (prg-size3-succ-27b.yaml)
+# Run by scripts/prg/size3.sh behind size2.sh. Limits as for prg-size2: only code that passed its own step's hidden
+# tests is handed off; the models are served differently on prg. A prg result.
+# This file: Qwen3.5-9B writes `core` 16 times per scaffold.
+name: prg-size3-writer-9b
+description: Writer size on txnledger, fresh sample, writers - Qwen3.5-9B with mini-swe-agent and Terminus-2 (vanilla) writes the first step of txnledger, 16 attempts.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-16}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false   # same task names and environment as tasks/chains: the chain images on prg are reused
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: build/size3/chains-1   # txnledger cut to its first step (scripts/prefix_chains.py)
+models:
+  - name: ${YUKA_MODEL:-openai/Qwen/Qwen3.5-9B}
+    label: qwen3.5-9b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30003/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 131,072 as on TSUBAME; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 131072, max_input_tokens: 114688, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {top_p: 0.95, extra_body: {top_k: 20}}}   # the 27B's sampling defaults; this model ships none
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, top_p: 0.95, extra_body: {top_k: 20}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

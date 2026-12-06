@@ -1,0 +1,81 @@
+# Calibration on prg of the six Benchmark v2 brownfield tasks (2026-12-01, free, no points). docs/design.md,
+# "Benchmark v2 architecture" (user OK 2026-11-29); prg's part there is rehearsal and short-context runs.
+# tasks/v2-brownfield (scripts/build_v2_suite.py): one later step of a chain, started from the reference's code after
+# the step before it, the earlier requests quoted, the earlier hidden suites kept as regression checks:
+#   ratelimit hardening, txnledger audit, jpatch sequences, cronspec zones, gridcalc recalc, gridcalc restructure.
+# No agent has run these tasks in a container yet. The 27B on prg, both scaffolds x the four strategies, effort,
+# budgets and server exactly those of the prg matrix (prg-matrix-quote-r1.yaml, -cg-r1.yaml); two rounds of two
+# attempts, round 2 with the cells in reverse: 192 runs of one step, plus canaries.
+#
+# Why now: the suite goes to TSUBAME after E44 ends, and the statements, the n per cell and the equivalence margins
+# for that run have to be written before it. They need to know which tasks sit at the floor or the ceiling and how
+# far runs of one cell spread. prg can say that for its own model build; it is a guide for the TSUBAME design,
+# never a cell of it (NVFP4, SGLang, 65,536-token context, no thinking budget).
+#
+# Known before the run: inside whole chains on prg, prg's limits ended 31/32 `zones`, 25/32 `restructure` (E49) and
+# 44/55 `recalc` steps (E39); `audit` passed 39/40 (E19); ratelimit `hardening` has an open wording point (E14).
+#
+# NOTHING IS TESTED. Read-out, fixed before the run (2026-12-01), per task and scaffold, strategies shown apart:
+#   1. Endings: the share of runs that end normally (not on the context, the token budget, the call limit, length
+#      retries or the clock). A task x scaffold with fewer than half its 16 runs ending normally is "not calibrated
+#      on prg": only its endings are reported, and it waits for the TSUBAME rehearsal.
+#   2. Floor and ceiling, for the others: strict pass (the step's suite and every earlier suite) over the task's
+#      32 runs; flagged at >= 0.9 or <= 0.1. Earlier-suite regressions are counted apart.
+#   3. Spread, for the others, per layer (strict pass, behaviours missed by the probe suite, share of seeded defects
+#      the run's own tests detect, rewrite share = inherited lines deleted / inherited lines, static profile, output
+#      tokens): cell means, the sd within cells, and ICC(1,1) over the cells scaffold x strategy within task.
+#   4. Beside the same step inside whole chains on prg (E42, E48, E49: same model, server, scaffolds, strategies,
+#      budgets; there the inherited code is the run's own earlier steps): the same layers and their within-cell
+#      share of variance, side by side. A description: other dates, the hand-off note is in the instruction here
+#      and not there, and in a chain a failed earlier step is part of what the later step inherits.
+# With four runs per cell and task this sizes a design; it does not compare strategies or scaffolds, and no such
+# comparison from it goes into a result. A workspace lost by the harness after the verifier ran is left out of the
+# code layers (E47). The oracle (prg-v2-oracle.yaml) must score 1 on all six tasks before any model run.
+#   setsid -f nohup scripts/prg/v2_brown.sh > logs/v2_brown.out 2>&1 < /dev/null
+name: prg-v2-brown-r1
+description: Benchmark v2 brownfield calibration on prg - mini-swe-agent and Terminus-2 x {vanilla, plan-first, tdd, maintainer} on the six one-step tasks from the frozen reference snapshot, earlier requests quoted, effort medium, token and call budgets.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-2}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: true    # derived tasks carry no image name here; the chain images' layers are reused from the cache
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/v2-brownfield   # scripts/build_v2_suite.py: six tasks, one step each from the frozen reference snapshot, earlier requests quoted
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, plan-first, tdd, maintainer]

@@ -1,0 +1,70 @@
+# A fresh sample of the strategy matrix on prg (rounds 3 and 4; 2026-11-24, free, no points). The design is that of
+# prg-matrix-quote-r1.yaml and nothing but the name differs: the 27B on prg, both scaffolds x the four strategies, the
+# whole quoted chains ratelimit, txnledger and jpatch, two rounds of two attempts (96 chains, 352 steps, about a day).
+#
+# Why: the first sample (rounds 1 and 2, docs/experiments E42) was read on 2026-11-24. Its statement on tests held, its
+# two statements on behaviours missed were not shown (p = 0.94 and 0.89), and it left two differences on the hidden
+# layer that were seen by looking at the data. Such a difference is a lead until it holds on a fresh sample. The
+# sample also doubles the runs per cell for the profile (the direction review of 2026-11-24: four attempts per cell
+# do not rank configurations).
+#
+# Stated before the run; read on rounds 3 and 4 alone; two-sided, 0.05, Holm over the three; every run counts
+# (analysis scripts/matrix_followup.py, written and dry-run on the first sample before this started):
+#   1. tdd's tests detect a larger share of the mutants than vanilla's (labels permuted within scaffold x chain).
+#      First sample: +0.42, held. A replication.
+#   2. the scaffolds differ in the share of chains whose every step passed (labels permuted within strategy x chain).
+#      First sample: mini-swe-agent 32/48, Terminus-2 25/48, not tested there.
+#   3. under vanilla the scaffolds differ in the share of chains whose every step passed (labels permuted within
+#      chain). First sample: mini-swe-agent 10/12, Terminus-2 3/12, the largest gap between two cells, seen by looking.
+# Described, not tested: the whole profile of rounds 3 and 4, and the profile of all four rounds together; the two
+# statements on behaviours missed of the first sample are computed again and reported as description.
+# A workspace lost by the harness after the verifier ran is left out of behaviours missed and tests (E47).
+#   setsid -f nohup env ROUNDS="prg-matrix-quote-r3 prg-matrix-quote-r4" scripts/prg/matrix_quote.sh > logs/matrix_quote2.out 2>&1 < /dev/null
+name: prg-matrix-quote-r3
+description: The strategy matrix on prg under the current protocol - mini-swe-agent and Terminus-2 x {vanilla, plan-first, tdd, maintainer} on the whole ratelimit, txnledger and jpatch chains, earlier requests quoted, effort medium, token and call budgets.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-2}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/chains-quoted   # `yuka tasks materialize tasks/chains`: later steps quote the earlier requests
+    exclude_task_names: ["cronspec", "gridcalc"]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, plan-first, tdd, maintainer]

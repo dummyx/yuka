@@ -1,0 +1,81 @@
+# Reasoning effort and code quality on the first gridcalc step, on prg (2026-11-23, free, no points).
+#
+# Why: effort is a way of use the user picks per run, and so far it was measured only on pass rate (prg-effort.yaml,
+# 2026-11-12, ratelimit and txnledger hand-offs at the ceiling: medium needs 40-60% of xhigh's tokens for the same
+# passes). Whether it changes the quality of the code - behaviours the probe suite finds missing, tests left
+# behind - is open. The first gridcalc step is the one place on prg where steps run cleanly and the probe suite and
+# the defect mutants exist. The chat template knows three levels: low ("brief thinking"), medium (nothing added),
+# xhigh (the template's default; "think carefully ..."). Terminus-2 only: mini-swe-agent does not compact, and at
+# xhigh it overflowed prg's 65,536-token context on a third of its steps in prg-effort.yaml.
+# Design: the 27B on prg (NVFP4, SGLang), tasks/first-steps/gridcalc, Terminus-2 at low / medium / xhigh (agent
+# labels t2low / t2medium / t2xhigh), strategies vanilla and tdd, two rounds of five attempts, cells alternating,
+# round 2 in reverse: 60 first steps. Cap 16,384, 150,000 output tokens and 60 calls per step for every arm.
+#
+# Stated before the run (analysis: scripts/gridcalc_effort_eval.py, dry-run on prg-gridcalc-first-pm before this
+# started). Per run: `missed`, behaviours of `formulas` the probe suite finds missing (14 groups; code the probe
+# cannot import misses all 14). Every run counts; effort labels permuted within strategy; two-sided, 0.05, Holm
+# over the two:
+#   1. xhigh runs miss fewer behaviours than medium runs;
+#   2. low runs miss more behaviours than medium runs.
+# Reported, not tested: the share of the 19 defect mutants the run's own tests detect, hidden pass rate, output
+# tokens, endings, per strategy.
+# What it can show: Terminus-2 runs at medium on prg miss about 1-2 behaviours of 14, with an sd of about 3 once
+# code that cannot be imported counts as 14 (prg-gridcalc-first-pm), so with 20 runs per arm only a difference of
+# about two behaviours shows. A null result bounds what effort buys on this step, not elsewhere.
+#   scripts/prg/gridcalc_first_effort.sh: round 1 -> round 2
+name: prg-gridcalc-first-effort-r1
+description: Reasoning effort low, medium and xhigh on the first gridcalc step alone, on prg - Terminus-2, vanilla and tdd, ten attempts, token and call budgets.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-5}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/first-steps
+    task_names: ["gridcalc"]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:   # one scaffold, Terminus-2, at three reasoning efforts (the label carries the effort)
+  - name: terminus-2
+    label: t2low
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: low}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+  - name: terminus-2
+    label: t2medium
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+  - name: terminus-2
+    label: t2xhigh
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: xhigh}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, tdd]

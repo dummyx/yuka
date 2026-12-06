@@ -1,0 +1,65 @@
+# Writer size, the code that did not pass (prg, 2026-11-17, no points). prg-size2 and prg-size3 hand off only first
+# steps that passed their own hidden tests. That filter removes about half of the 9B's code and none of the 27B's, so
+# "writer size shows nothing" holds for the half of the 9B's work that passed. This run hands off the other half: every
+# first step of the 9B on ratelimit (`bucket`) and txnledger (`core`) that FAILED its hidden tests (writer jobs of
+# prg-size, prg-size2 and prg-size3; one to three hidden tests short in most), compiled with --min-reward -1 into
+# tasks/derived/prg-size4, the passing ones moved out again. The 27B (mini-swe-agent, vanilla) does the two later
+# steps, every hand-off twice. The reward is strict: a step's suite re-runs the earlier steps' tests, so a run passes
+# only if the 27B also repairs what the 9B left broken, without being told that anything is broken.
+# Stated before the run (2026-11-17 21:17, no result of it or of prg-size3's successor cell read):
+#   1. From a failed 9B first step the 27B passes both later steps less often than from a passing one (the 9B-written
+#      hand-offs of prg-size2 and prg-size3, same chains, same regime). Fisher's exact test on runs and the permutation
+#      test on per-hand-off pass rates within chain, two-sided, 0.05.
+#   2. Reported next to it, not tested: how often the inherited step's suite passes at the end of the run (repair),
+#      how often the new steps' own tests pass, and both by the number of hidden tests the first step missed.
+# With the writer pass rates this gives the unfiltered figure: P(run passes | the 9B wrote step one), against the
+# 27B's (which passed every first step on these chains, so its filtered figure is its unfiltered one).
+# Run by scripts/prg/size4.sh behind size3.sh. The 27B has no failed first steps here, so there is no 27B-written
+# row. A prg result.
+name: prg-size4-succ-27b
+description: Writer size, failed first steps - Qwen3.8-27B (vanilla) does the two steps after the hand-off on 9B-written code whose first step failed its hidden tests, two attempts.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-2}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: true    # derived tasks carry no image name here; the chain images' layers are reused from the cache
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/derived/prg-size4   # ratelimit and txnledger hand-offs from FAILED 9B first steps, two successor steps each
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

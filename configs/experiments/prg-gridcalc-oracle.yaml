@@ -1,0 +1,17 @@
+# Oracle over the gridcalc chain on prg (Docker, no model): checks the task in its container (image build, verifier,
+# reference solutions rewarded 1 on every step) and provides the human predecessor snapshots. See prg-gridcalc.yaml.
+name: prg-gridcalc-oracle
+description: Oracle run over the gridcalc chain (Docker). Reference check and human hand-off snapshots.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  force_build: false
+  delete: true
+datasets:
+  - path: tasks/chains
+    task_names: ["gridcalc"]
+agents:
+  - name: oracle
+strategies: [vanilla]

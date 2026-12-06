@@ -1,7 +1,7 @@
 #!/bin/bash
 #$ -cwd
 #$ -l cpu_4=1
-#$ -l h_rt=01:00:00
+#$ -l h_rt=01:30:00
 #$ -N yuka-rehearsal
 #$ -j y
 #$ -o logs/
@@ -17,6 +17,16 @@
 #      must be gone before the next step starts (8/48 steps corrupted by survivors on 2026-11-02)
 #   6. the same with Terminus-2 (Terminus2ZombieRehearsalAgent): the pane's command and the tmux
 #      session must be gone and a new session up for the next step (added 2026-11-05)
+#   7. the hand-off workspace swap on four derived tasks (oracle as successor): files only the
+#      predecessor wrote must be in the first step's workspace artifact, .yuka_handoff/ and setup.sh
+#      gone, every step rewarded 1 (added 2026-11-07; the swap had only ever run under Docker)
+#   8. (numbered 9 below) the same on two gridcalc hand-offs when tasks/derived/tsubame-strat-budget-gridcalc is there:
+#      the first time the chain's derived tasks and hidden suites run under singularity (added 2026-11-15)
+#   9. (numbered 10 below) oracle on tasks/first-steps (the chain's first step alone) when it is there (added 2026-11-21)
+#  10. (in parts 3 and 4) the quoted chains of tsubame-matrix-quote.yaml: build/tasks/chains-quoted must quote the earlier
+#      requests in every later step, in no first step, and be the same tree as build/tasks/chains, which the oracle of
+#      part 4 then runs: the first time txnledger `audit`, jpatch `sequences` and the repaired jpatch reference run
+#      under singularity (added 2026-11-23; h_rt raised to 01:30:00 for the two extra steps per attempt)
 # History: the 2026-10-29 version of this script (oracle, 2 trials, 76 s) passed while 1, 3 and 4
 # were broken for real runs — too few upload rounds, nothing slow. Hence the repetitions here.
 set -uo pipefail
@@ -24,7 +34,7 @@ module purge 2>/dev/null || true
 source "${YUKA_ENV_FILE:-$HOME/yuka/configs/tsubame.env}"
 export PATH="$HOME/.local/bin:$PATH"
 export RAYON_NUM_THREADS=4 UV_CONCURRENT_DOWNLOADS=4 UV_CONCURRENT_INSTALLS=4
-export TMPDIR=${T4TMPDIR:-/tmp}
+export TMPDIR=${T4TMPDIR:?T4TMPDIR unset: run this only as a job on a compute node (AI-agent policy: never /tmp)}
 export HARBOR_TMPDIR="$YUKA_GS/tmp/harbor-${JOB_ID:-$$}"   # Harbor staging on Lustre (docs/tsubame.md)
 mkdir -p "$HARBOR_TMPDIR"; trap 'rm -rf "$HARBOR_TMPDIR"' EXIT
 mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR" "$JOBS_DIR" logs
@@ -51,6 +61,32 @@ if mount | grep -q " /dev/shm .*noexec"; then echo "info: /dev/shm is noexec her
 echo "--- 3. materialise tasks against $SIF_DIR"
 uv run yuka tasks materialize tasks/dev --out build/tasks/dev --sif-dir "$SIF_DIR" >/dev/null || fail "materialize dev"
 uv run yuka tasks materialize tasks/chains --out build/tasks/chains --sif-dir "$SIF_DIR" >/dev/null || fail "materialize chains"
+Q=build/tasks/chains-quoted   # dataset of tsubame-matrix-quote.yaml: later steps end with the earlier requests, quoted
+uv run yuka tasks materialize tasks/chains --out "$Q" --sif-dir "$SIF_DIR" >/dev/null || fail "materialize chains-quoted"
+nq=0; nbad=0
+for c in ratelimit txnledger jpatch cronspec gridcalc; do
+  first=1
+  for s in $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["order"]))' "tasks/chains/$c/tests/suites.json"); do
+    f="$Q/$c/steps/$s/instruction.md"
+    if [ ! -f "$f" ]; then nbad=$((nbad+1)); echo "   missing $f"
+    elif [ "$first" = 1 ]; then grep -q "For reference, th" "$f" && { nbad=$((nbad+1)); echo "   first step $c/$s quotes something"; }
+    else grep -q "For reference, th" "$f" && nq=$((nq+1)) || { nbad=$((nbad+1)); echo "   later step $c/$s has no quoted earlier request"; }; fi
+    first=0
+  done
+done
+[ "$nbad" -eq 0 ] && [ "$nq" -eq 12 ] && pass "chains-quoted: 12 later steps quote the earlier requests, no first step does" || fail "chains-quoted: $nq later steps quoted (12 expected), $nbad bad"
+diff -rq build/tasks/chains "$Q" >/dev/null && pass "chains-quoted is the tree the oracle of part 4 runs (build/tasks/chains)" || fail "build/tasks/chains and $Q differ"
+DERIVED=tsubame-strat-budget   # hand-off set compiled on the laptop (docs/tsubame.md, "Second hand-off set"); synced with the repo
+if [ -d "tasks/derived/$DERIVED" ]; then
+  uv run yuka tasks materialize "tasks/derived/$DERIVED" --out "build/tasks/derived-$DERIVED" --sif-dir "$SIF_DIR" >/dev/null || fail "materialize derived-$DERIVED"
+else fail "tasks/derived/$DERIVED missing (rsync it from the laptop)"; fi
+GRIDCALC=tsubame-strat-budget-gridcalc   # gridcalc hand-off set of tsubame-succ-gridcalc.yaml (the pilot used prg-gridcalc2); optional
+if [ -d "tasks/derived/$GRIDCALC" ]; then
+  uv run yuka tasks materialize "tasks/derived/$GRIDCALC" --out "build/tasks/derived-$GRIDCALC" --sif-dir "$SIF_DIR" >/dev/null || fail "materialize derived-$GRIDCALC"
+fi
+if [ -d tasks/first-steps ]; then   # one-step tasks (tsubame-model2-gridcalc-first.yaml); optional
+  uv run yuka tasks materialize tasks/first-steps --out build/tasks/first-steps --sif-dir "$SIF_DIR" >/dev/null || fail "materialize first-steps"
+fi
 
 run_experiment() {   # $1 experiment yaml, $2 label
   local exp="$1" label="$2" cfgdir="configs/harbor/generated/$2"
@@ -62,8 +98,33 @@ run_experiment() {   # $1 experiment yaml, $2 label
     echo "$job"
   done
 }
-check_cell() {   # $1 job name, $2 "rewards" to also require every reward == 1, "zombies" for the timeout cell
+check_cell() {   # $1 job name, $2 "rewards" to also require every reward == 1, "zombies" for the timeout cell, "handoff" for the swap cell ($3 its task set, default derived-$DERIVED)
   local job="$1" dir="$JOBS_DIR/$1" n_tr n_exc n_missing n_bad
+  if [ "${2:-}" = "handoff" ]; then   # the predecessor's files must be in the first successor step's workspace; the swap machinery gone
+    # File-level evidence only: the oracle overwrites the package with its solution, and the snapshot's .git does not survive
+    # the workdir upload (no .git in any derived-task artifact, job 9295448), so each rehearsal task must have a predecessor-only file.
+    python3 - "$dir" "${3:-build/tasks/derived-$DERIVED}" <<'PY' && pass "$job: predecessor workspace swapped in on every trial" || fail "$job: swap check failed (see above)"
+import json, os, sys
+from pathlib import Path
+jobdir, taskset = Path(sys.argv[1]), Path(sys.argv[2]); bad = 0; trials = 0
+for res in jobdir.glob("*/result.json"):
+    trials += 1; tdir = res.parent
+    name = (json.load(open(res)).get("task_name") or tdir.name.split("__")[0]).split("/")[-1]
+    task = taskset / name; steps = json.load(open(task / "handoff.json"))["successor_steps"]
+    first = task / "steps" / steps[0]
+    snap = first / "workdir" / ".yuka_handoff" / "workspace"; repo = task / "environment" / "repo"
+    only_pred = sorted(str(p.relative_to(snap)) for p in snap.rglob("*") if p.is_file() and ".git" not in p.parts
+                       and not (repo / p.relative_to(snap)).exists())
+    ws = tdir / "steps" / steps[0] / "artifacts" / "workspace"
+    missing = [f for f in only_pred if not (ws / f).exists()]
+    leftovers = [f for f in (".yuka_handoff", "setup.sh") if (ws / f).exists()]
+    print(f"   {tdir.name}: {len(only_pred)} predecessor-only files, missing {len(missing)}, leftovers {leftovers}")
+    if not only_pred or missing or leftovers or not ws.is_dir(): bad += 1
+sys.exit(0 if trials and not bad else 1)
+PY
+    check_cell "$job" rewards
+    return
+  fi
   if [ "${2:-}" = "zombies" ]; then   # every step must time out, and every step must find 0 survivors of the previous one
     python3 - "$dir" <<'PY' && pass "$job: every step timed out and found 0 leftover agent processes" || fail "$job: see counts above"
 import glob, json, sys
@@ -102,6 +163,16 @@ echo "--- 6. deliberate agent timeouts, kill-on-cancellation ($(date))"
 for job in $(run_experiment configs/experiments/tsubame-rehearsal-zombie.yaml tsubame-rehearsal-zombie); do check_cell "$job" zombies; done
 echo "--- 7. deliberate agent timeouts with Terminus-2, tmux session kill ($(date))"
 for job in $(run_experiment configs/experiments/tsubame-rehearsal-zombie-t2.yaml tsubame-rehearsal-zombie-t2); do check_cell "$job" zombies; done
+echo "--- 8. hand-off workspace swap, oracle as successor ($(date))"
+for job in $(run_experiment configs/experiments/tsubame-rehearsal-handoff.yaml tsubame-rehearsal-handoff); do check_cell "$job" handoff; done
+if [ -d "build/tasks/derived-$GRIDCALC" ]; then
+  echo "--- 9. the same on two gridcalc hand-offs ($(date))"
+  for job in $(run_experiment configs/experiments/tsubame-rehearsal-handoff-gridcalc.yaml tsubame-rehearsal-handoff-gridcalc); do check_cell "$job" handoff "build/tasks/derived-$GRIDCALC"; done
+else echo "--- 9. skipped: no build/tasks/derived-$GRIDCALC"; fi
+if [ -d build/tasks/first-steps ]; then
+  echo "--- 10. oracle on the one-step tasks ($(date))"
+  for job in $(run_experiment configs/experiments/tsubame-rehearsal-first-steps.yaml tsubame-rehearsal-first-steps); do check_cell "$job" rewards; done
+else echo "--- 10. skipped: no build/tasks/first-steps"; fi
 
 echo "--- leftover harbor tmp: $(ls "$YUKA_GS/tmp" 2>/dev/null | wc -l) dirs (this job's is removed on exit)"
 echo "rehearsal end $(date): $FAILS failure(s)"

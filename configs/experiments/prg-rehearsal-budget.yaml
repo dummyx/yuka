@@ -1,0 +1,63 @@
+# Budget-ending rehearsal on prg (2026-11-12, free): the step budgets of tsubame-succ-budget.yaml set so low that
+# every step ends on one, on a two-step hand-off task, to see end to end what Harbor does with each ending.
+# The six-task pilot on TSUBAME (job 9338685) produced one budget ending (mini-swe-agent, 60 calls) and none for
+# Terminus-2, whose two endings were only unit-tested. Expected, per cell, on both steps:
+#   terminus2-tok    StepTokenBudgetExceeded raised by the agent -> recorded as the step's exception, the verifier
+#                    still scores the step, the next step starts with its counter at zero
+#   terminus2-turns  MaxTurnsReached in terminus2.exit.json, no exception (Harbor's loop just ends)
+#   mswea-tok        LimitsExceeded from the synthetic price ($1 per million output tokens, cost_limit 0.003 = 3000)
+# and `yuka analyze` must put all six steps under "budget" in "How steps ended".
+#   eval "$(uv run yuka serve env -p prg-rtx5090-sglang)"
+#   uv run yuka matrix configs/experiments/prg-rehearsal-budget.yaml --out configs/harbor/generated/prg-rehearsal-budget
+name: prg-rehearsal-budget
+description: Step budgets set low enough that every step ends on one - checks Harbor's handling of StepTokenBudgetExceeded, MaxTurnsReached and LimitsExceeded on a two-step hand-off task.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+timeout_multiplier: 1.0
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames   # this task's trial name ends in a dot Docker turns into an invalid tag
+datasets:
+  - path: tasks/derived/tsubame-strat-run3
+    task_names: ["jpatch__from-apply__mswea-qwen3.8-27b-fp8-plan-first__c03897e1"]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    model_info: {max_tokens: 65536, max_input_tokens: 57344, max_output_tokens: 8192, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: terminus-2
+    label: terminus2-tok
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 8192}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 3000
+  - name: terminus-2
+    label: terminus2-turns
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 8192}
+      max_length_retries: 2
+      max_turns: 2
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+  - name: mini-swe-agent
+    label: mswea-tok
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.003"
+      max_tokens: 8192
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+strategies: [vanilla]

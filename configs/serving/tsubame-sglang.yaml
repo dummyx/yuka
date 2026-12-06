@@ -9,7 +9,7 @@ host: 127.0.0.1
 port: ${SGLANG_PORT:-auto}
 tensor_parallel: ${SGLANG_TP:-${VLLM_TP:-1}}
 ready_timeout_sec: 1800
-scratch_dir: ${YUKA_SERVE_SCRATCH:-${T4TMPDIR:-/tmp}/yuka-serve-scratch}
+scratch_dir: ${YUKA_SERVE_SCRATCH}   # set by every TSUBAME job script to $T4TMPDIR/yuka-serve-scratch; never /tmp (AI-agent policy)
 binds:
   - ${HF_HOME}:/root/.cache/huggingface
   - ${MODELS_DIR}:/models

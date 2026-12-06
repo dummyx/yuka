@@ -1,0 +1,64 @@
+# Writer size x maintainer size on prg (2026-11-17, user: "Conduct experiment on your own until you get meaningful
+# results"; no points). The factor every run so far lacked is a second model. On prg both models can be served, one
+# at a time, so the 3 x 2 table can be measured there:
+#   who wrote step one:  human (reference) | Qwen3.8-27B (TSUBAME writer pass, vanilla) | Qwen3.5-9B (prg, vanilla)
+#   who continues:       Qwen3.8-27B | Qwen3.5-9B
+# on all five chains, hand-off after the first step, and the successor does exactly one step (the chains are cut to
+# two steps by scripts/prefix_chains.py), so every run is a first step after a hand-off and nothing else.
+# It bears on size asymmetry (small writer / large maintainer and the reverse) and on SelfBias at the level of the
+# model (does a model continue its own code better than the other model's). Run by scripts/prg/size.sh.
+# Limits: prg serves the 27B as NVFP4 at 65,536 tokens of context with effort medium and the 9B as BF16 at 131,072
+# with thinking on and no effort setting, neither with a thinking cap; the 27B's code was written on TSUBAME (FP8).
+# A prg result, not a TSUBAME one.
+# This file: four more attempts of Qwen3.5-9B on the five human hand-offs, so that the human row has six runs per chain.
+name: prg-size-human-9b
+description: Writer size x maintainer size on prg, human baseline - Qwen3.5-9B (vanilla) does the first step after the hand-off on the reference code, four more attempts.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-4}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: true    # derived tasks carry no image name here; the chain images' layers are reused from the cache
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/derived/prg-size
+    task_names:
+      - cronspec__from-parse__human__acc8235d
+      - gridcalc__from-formulas__human__902bc0b7
+      - jpatch__from-apply__human__14f14329
+      - ratelimit__from-bucket__human__8164e086
+      - txnledger__from-core__human__4c21a7fd
+models:
+  - name: ${YUKA_MODEL:-openai/Qwen/Qwen3.5-9B}
+    label: qwen3.5-9b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30003/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 131,072 as on TSUBAME; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 131072, max_input_tokens: 114688, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {top_p: 0.95, extra_body: {top_k: 20}}}   # the 27B's sampling defaults; this model ships none
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, top_p: 0.95, extra_body: {top_k: 20}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

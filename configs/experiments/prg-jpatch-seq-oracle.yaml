@@ -1,0 +1,17 @@
+# Oracle over the four-step jpatch chain on prg (2026-11-16): the reference must score 1 on apply, diff, merge and the
+# appended `sequences` step before any model run. Run by scripts/prg/jpatch_seq.sh.
+name: prg-jpatch-seq-oracle
+description: Oracle run over the jpatch chain with the appended sequences step (Docker). Reference check.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  force_build: true    # the chain gained a step: never reuse an image built for the three-step task
+  delete: true
+datasets:
+  - path: tasks/chains
+    task_names: ["jpatch"]
+agents:
+  - name: oracle
+strategies: [vanilla]

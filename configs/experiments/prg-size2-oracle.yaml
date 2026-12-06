@@ -1,0 +1,29 @@
+# Writer size x maintainer size on prg, second form (2026-11-17, no points). The first form (prg-size-*.yaml) cut
+# every chain to one successor step. Its writer stage showed that the 9B passes a first step only on ratelimit
+# (4 of 8) and txnledger (4 of 8), and on exactly those two steps after the hand-off (`keyed`, `currency`) the 27B
+# is at the ceiling (59 of 59 and 45 of 50 on TSUBAME), so that run could not have shown a writer effect. This form:
+#   chains:              ratelimit and txnledger, cut to three steps (build/size2/chains-3, scripts/prefix_chains.py)
+#   who wrote step one:  human (reference) | Qwen3.8-27B | Qwen3.5-9B, agent code all written on prg, vanilla, under
+#                        the budgeted regime (the 9B's eight passing first steps of the first form are reused)
+#   who continues:       Qwen3.8-27B | Qwen3.5-9B, mini-swe-agent, two steps (`keyed`, `hardening` / `currency`,
+#                        `persistence`); the second is off the ceiling for the 27B (about 65% and 76% on TSUBAME)
+# It bears on size asymmetry (small writer / large maintainer and the reverse) and on SelfBias at the level of the
+# model (does a model continue its own code better than the other model's). Run by scripts/prg/size2.sh.
+# Limits: two chains; prg serves the 27B as NVFP4 at 65,536 tokens of context with effort medium and the 9B as BF16
+# at 131,072 with thinking on and no effort setting, neither with a thinking cap; only code that passed its own
+# step's hidden tests is handed off, which is a harder filter for the 9B than for the 27B. A prg result.
+# This file: the reference solution on the two chains cut to three steps; it must score 1 on all six steps.
+name: prg-size2-oracle
+description: Oracle run over ratelimit and txnledger cut to three steps (Docker). Reference check.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  force_build: false   # same task names and environment as tasks/chains: the chain images on prg are reused
+  delete: true
+datasets:
+  - path: build/size2/chains-3
+agents:
+  - name: oracle
+strategies: [vanilla]

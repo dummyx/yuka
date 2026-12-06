@@ -1,0 +1,16 @@
+# Reference check for the chains cut to two steps (scripts/prefix_chains.py), on prg in Docker: the oracle must score
+# 1 on both steps of all five before any model run of the writer size x maintainer size experiment.
+name: prg-size-oracle
+description: Oracle run over the five chains cut to two steps (Docker). Reference check.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  force_build: false   # same task names and environment as tasks/chains: the chain images on prg are reused
+  delete: true
+datasets:
+  - path: build/chains-prefix/2
+agents:
+  - name: oracle
+strategies: [vanilla]

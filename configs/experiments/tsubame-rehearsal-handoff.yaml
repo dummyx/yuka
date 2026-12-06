@@ -1,0 +1,37 @@
+# CPU-only rehearsal, part 5 (no model): the hand-off workspace swap under Harbor's singularity
+# backend. Derived tasks carry the predecessor's workspace in steps/<first>/workdir/.yuka_handoff/
+# and a setup.sh that replaces /app with it before the successor starts; until 2026-11-07 this had
+# only run under Docker (prg pilot 2). The oracle continues four boundary-1 tasks of the current
+# hand-off set (since 2026-11-13 `tsubame-strat-budget`: two written by mini-swe-agent, two by
+# Terminus-2), one per chain, two steps each: the swap happens on the first step
+# and the second step runs on in the same shared environment. The oracle would pass even without
+# the swap (its solution files are cumulative and overwrite the package), so job_rehearsal.sh also
+# checks that files only the predecessor wrote are in the first step's workspace artifact and that
+# .yuka_handoff/ and setup.sh are gone. The tasks are therefore chosen so that each predecessor
+# left such a file (tests/test_cron.py, tests/test_token_bucket.py, ...): vanilla's ratelimit
+# predecessor only edited bucket.py and gave the check nothing to look for (job 9295448,
+# 2026-11-07, the one FAIL of that run), so ratelimit uses the tdd predecessor. The snapshot's
+# .git does not survive Harbor's workdir upload, so git history is no evidence either.
+# Every step must score 1, no exception.
+name: tsubame-rehearsal-handoff
+description: Oracle on four hand-off tasks under the singularity backend (workspace-swap check), no model.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: 1
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+environment:
+  type: ${SANDBOX_TYPE:-singularity}
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/derived-tsubame-strat-budget   # two written by mini-swe-agent, two by Terminus-2; each has a predecessor-only file
+    task_names:
+      - cronspec__from-parse__mswea-qwen3.8-27b-fp8-rmed-maintainer__3c1d060d
+      - jpatch__from-apply__terminus2-qwen3.8-27b-fp8-rmed-maintainer__5a96dcae
+      - ratelimit__from-bucket__mswea-qwen3.8-27b-fp8-rmed-plan-first__1a1221be
+      - txnledger__from-core__terminus2-qwen3.8-27b-fp8-rmed-maintainer__5859402a
+agents:
+  - name: oracle
+strategies: [vanilla]

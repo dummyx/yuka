@@ -1,0 +1,49 @@
+# Shard of the successor pass over hand-off set `tsubame-strat-budget`; design, sizing and commands are in the header
+# of tsubame-succ2-cron-parse.yaml. Everything below `datasets` is identical in the three shards.
+name: tsubame-succ2-cron-sched
+description: TSUBAME successor pass over the second hand-off set (budgeted writers, both scaffolds, three attempts) - the 22 cronspec hand-offs after `schedule` (one successor step, zones); mini-swe-agent and Terminus-2 (vanilla), Qwen3.8-27B-FP8 at reasoning_effort medium with step budgets.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-1}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 7200 s per step: the budgets below are meant to end a step, not this
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/derived-tsubame-strat-budget
+    task_names: ["cronspec__from-schedule__*"]
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # output_cost_per_token is the unit of mini-swe-agent's budget, not a price anyone pays: $1 per million output tokens
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"        # 150,000 output tokens per step at the price above; ends the step with LimitsExceeded
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {thinking_token_budget: 8192}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {thinking_token_budget: 8192}}
+      max_length_retries: 2            # three replies cut at max_tokens in one turn end the step (LengthRetriesExceeded)
+      max_turns: 60                    # MaxTurnsReached
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000   # StepTokenBudgetExceeded
+strategies: [vanilla]

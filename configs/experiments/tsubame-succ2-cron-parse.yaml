@@ -1,0 +1,74 @@
+# Successor pass over the second hand-off set, `tsubame-strat-budget` (compiled 2026-11-13 from the budgeted writer
+# pass, jobs 9365421 + 9365422, and the oracle job): 186 tasks = 8 human + 178 written by {mini-swe-agent,
+# Terminus-2} x {vanilla, plan-first, tdd, maintainer} x 3 attempts, all under the regime of tsubame-succ-budget.yaml
+# (reasoning_effort medium, thinking budget 8192, reply cap 16,384, 150,000 output tokens + 60 calls per step,
+# 7200 s clock as a backstop). Successors: mini-swe-agent and Terminus-2, vanilla, same regime, one attempt per task.
+# With both scaffolds on both sides under one regime this is the first TSUBAME matrix on which SelfBias is defined.
+# The set is 4.8x the first one (283 steps per successor against 59), so it is split into three experiments by task
+# name; the three share everything below `datasets`. Shard, tasks, steps, expected agent-hours (mswea / terminus2,
+# scaled from job 9349130) and how it is submitted:
+#   tsubame-succ2-cron-parse   cronspec__from-parse__*      25   50   21 / 32   one job per agent, 8 trials in flight
+#   tsubame-succ2-cron-sched   cronspec__from-schedule__*   22   22   14 / 22   one job per agent, 8 trials in flight
+#   tsubame-succ2-rest         jpatch, ratelimit, txnledger 139  211  23 / 27   one job per agent, 8 trials in flight
+# Wall time is about agent-hours / 6.5 at 8 trials in flight on one server (jobs 9349130, 9365421, 9365422):
+# 3.3 h and 4.9 h, 2.2 h and 3.4 h, 3.5 h and 4.2 h; walltime 08:00:00 (cron-sched 06:00:00), so every job still fits
+# if it takes half as long again; 21.5 node-hours, about 5.0 points in all.
+# Every shard carries the hello-yuka canary. The report must show no clock endings; budget and context endings are
+# expected on cronspec/zones only.
+#   source configs/tsubame.env; source configs/tsubame/models/qwen3.8-27b-fp8-rmed.env
+#   for s in cron-parse cron-sched rest; do uv run yuka matrix configs/experiments/tsubame-succ2-$s.yaml \
+#       --out configs/harbor/generated/tsubame-succ2-$s-qwen3.8-27b-fp8-rmed; done
+#   for s in cron-parse cron-sched rest; do w=08:00:00; [ $s = cron-sched ] && w=06:00:00; uv run yuka tsubame plan \
+#       configs/harbor/generated/tsubame-succ2-$s-qwen3.8-27b-fp8-rmed/manifest.json --out build/qsub/tsubame-succ2-$s \
+#       --model-env configs/tsubame/models/qwen3.8-27b-fp8-rmed.env --bundle-by agent --walltime $w \
+#       --n-concurrent 8; done
+# One out dir per shard: each plan writes its own submit_all.sh.
+# Prerequisites: tasks/derived/tsubame-strat-budget synced, the CPU rehearsal passed (it materialises the set as
+# build/tasks/derived-tsubame-strat-budget and runs the hand-off swap check on four of its tasks).
+name: tsubame-succ2-cron-parse
+description: TSUBAME successor pass over the second hand-off set (budgeted writers, both scaffolds, three attempts) - the 25 cronspec hand-offs after `parse` (two successor steps, schedule and zones); mini-swe-agent and Terminus-2 (vanilla), Qwen3.8-27B-FP8 at reasoning_effort medium with step budgets.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-1}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 7200 s per step: the budgets below are meant to end a step, not this
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/derived-tsubame-strat-budget
+    task_names: ["cronspec__from-parse__*"]
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # output_cost_per_token is the unit of mini-swe-agent's budget, not a price anyone pays: $1 per million output tokens
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"        # 150,000 output tokens per step at the price above; ends the step with LimitsExceeded
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {thinking_token_budget: 8192}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {thinking_token_budget: 8192}}
+      max_length_retries: 2            # three replies cut at max_tokens in one turn end the step (LengthRetriesExceeded)
+      max_turns: 60                    # MaxTurnsReached
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000   # StepTokenBudgetExceeded
+strategies: [vanilla]

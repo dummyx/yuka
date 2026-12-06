@@ -1,0 +1,69 @@
+# plan-first and maintainer against vanilla on the first gridcalc step, on prg (2026-11-22, free, no points).
+#
+# Why: tdd is the one way of use that moves a quality layer, the tests left (three samples, two hosts). Whether
+# that comes from asking for tests first or from any strategy that adds structure is open: in the TSUBAME samples
+# plan-first's tests detect somewhat more mutants than vanilla's (both samples pooled +0.08, p = 0.09; second sample
+# alone +0.066, p = 0.31), maintainer's about the same (+0.004). prg is where the first step runs cleanly; the later
+# gridcalc steps end on prg's limits (44 of 55 successor steps in prg-gridcalc-first-succ), so no chain run here.
+# Design as prg-gridcalc-first-r1.yaml (the 27B on prg, tasks/first-steps/gridcalc, both scaffolds, two rounds of
+# five attempts, cells alternating, round 2 in reverse), strategies vanilla, plan-first, maintainer: 60 first steps.
+# The vanilla runs are new, not those of 2026-11-20, so that the control runs at the same time.
+#
+# Stated before the run (analysis: scripts/gridcalc_first_eval.py --experiment prg-gridcalc-first-pm-r1
+# prg-gridcalc-first-pm-r2 --against plan-first maintainer, dry-run on the second TSUBAME sample). Every run counts;
+# strategy labels permuted within scaffold; two-sided, 0.05, Holm over the two:
+#   1. the tests a plan-first run leaves detect a larger share of the 19 defect mutants than a vanilla run's;
+#   2. the same for maintainer.
+# Reported, not tested: behaviours missed, hidden pass rate, tests valid on the reference, tokens, endings; the
+# 2026-11-20 tdd runs beside them (same host and task, two days earlier).
+# What it can show: on prg vanilla leaves almost no tests of its own (median 1 valid test), so any strategy that
+# makes the agent write tests can beat it; the size of the difference against tdd's +0.24 is the point.
+#   scripts/prg/gridcalc_first_pm.sh: round 1 -> round 2
+name: prg-gridcalc-first-pm-r1
+description: plan-first and maintainer against vanilla on the first gridcalc step alone, on prg - both scaffolds, ten attempts, effort medium, token and call budgets.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-5}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/first-steps
+    task_names: ["gridcalc"]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, plan-first, maintainer]

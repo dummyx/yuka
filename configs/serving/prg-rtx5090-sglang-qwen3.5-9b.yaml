@@ -1,0 +1,39 @@
+# A smaller model on prg's one RTX 5090, as a weaker maintainer (2026-11-16, user OK for the 19.3 GB download from
+# huggingface.co). Qwen/Qwen3.5-9B in BF16 is the largest current open-weight Qwen below the 27B that fits 32 GB
+# unquantised. Same server build and flags as prg-rtx5090-sglang.yaml, except: its own port (so that a config can
+# never reach the wrong model; only one of the two servers fits the GPU at a time, stop the other first), and a
+# 131,072-token context, which the smaller weights leave room for and which matches the TSUBAME runs.
+# Not the TSUBAME regime: SGLang 0.5.20 has no thinking_token_budget, and this model's template has no
+# reasoning_effort (thinking is on or off), so thinking runs at its default, uncapped below the 16,384 reply cap.
+# The model ships no generation_config.json; the experiment configs send the 27B's sampling defaults (top_p 0.95,
+# top_k 20) with each request.
+description: Qwen3.5-9B (BF16) via SGLang 0.5.20 on the RTX 5090, for Docker sandboxes on prg.
+backend: sglang
+launcher: native
+python: ${YUKA_SGLANG_PYTHON:-/home/xie/yuka/.venv-sglang/bin/python}
+install:
+  lock: serving/sglang-0.5.20-linux-x86_64-py312.lock.txt
+  python: "3.12"
+model_path: ${YUKA_MODEL_PATH:-/home/xie/models/Qwen3.5-9B}
+served_model_name: Qwen/Qwen3.5-9B
+host: 0.0.0.0
+advertise_host: 127.0.0.1
+port: 30003
+gpus: "0"
+min_free_mib: 28000
+ready_timeout_sec: 1200
+args:
+  trust-remote-code: true
+  tool-call-parser: qwen3_coder
+  reasoning-parser: qwen3
+  attention-backend: flashinfer
+  kv-cache-dtype: fp8_e4m3
+  mamba-ssm-dtype: bfloat16
+  mem-fraction-static: 0.85
+  context-length: 131072
+  max-running-requests: 2
+  chunked-prefill-size: 2048
+  random-seed: 42
+env:
+  MAX_JOBS: "1"
+  TORCHINDUCTOR_COMPILE_THREADS: "1"

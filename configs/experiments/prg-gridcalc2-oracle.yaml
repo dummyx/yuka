@@ -1,0 +1,18 @@
+# Oracle over the trimmed gridcalc chain on prg (2026-11-14: recalc without batch(), with the worked ordering example).
+# Gives the human snapshots for the second calibration round; the agent snapshots come from the first round's writer jobs.
+# See scripts/prg/gridcalc2.sh.
+name: prg-gridcalc2-oracle
+description: Oracle run over the gridcalc chain (Docker). Reference check and human hand-off snapshots.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  force_build: true    # same task names as round one with different content: never reuse a cached image
+  delete: true
+datasets:
+  - path: tasks/chains
+    task_names: ["gridcalc"]
+agents:
+  - name: oracle
+strategies: [vanilla]

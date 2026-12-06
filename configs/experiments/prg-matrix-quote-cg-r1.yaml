@@ -1,0 +1,69 @@
+# The strategy matrix on prg on the two chains it had left out, cronspec and gridcalc (2026-11-26, free, no points).
+# The design is that of prg-matrix-quote-r1.yaml but for the chains: the 27B on prg, both scaffolds x the four
+# strategies, the whole quoted chains, two rounds of two attempts (64 chains, 192 steps).
+#
+# Why: the prg matrix (docs/experiments E42 and E48) covers ratelimit, txnledger and jpatch. The benchmark's profile is
+# per configuration over all chains, and since 2026-11-24 every chain has a probe suite and seeded defects to its last
+# step. This fills the two missing chains for the one model prg can serve; the two-model matrix is E44 on TSUBAME.
+#
+# Known before the run: on prg the context limit of 65,536 tokens ends most gridcalc steps after `formulas` (E-records
+# of 2026-11-15 and 2026-11-20). Those endings are part of what this run measures on prg (the cost and endings layer);
+# gridcalc is kept in the matrix all the same and its later steps are reported with their endings, not read as a
+# property of a strategy.
+#
+# Stated before the run; two-sided, 0.05; every run counts; one statement, so no correction:
+#   1. tdd's tests detect a larger share of the mutants than vanilla's on these two chains (labels permuted within
+#      scaffold x chain). It held on ratelimit, txnledger and jpatch (E42, E48) and on gridcalc first steps (E36);
+#      cronspec is new for it.
+# Described, not tested: the whole profile per configuration on these chains, and the five-chain profile together with
+# rounds 1 to 4 (chains count equally, scripts/profile_combine.py).
+# A workspace lost by the harness after the verifier ran is left out of behaviours missed and tests (E47).
+#   setsid -f nohup env ROUNDS="prg-matrix-quote-cg-r1 prg-matrix-quote-cg-r2" scripts/prg/matrix_quote.sh > logs/matrix_quote_cg.out 2>&1 < /dev/null
+name: prg-matrix-quote-cg-r1
+description: The strategy matrix on prg under the current protocol - mini-swe-agent and Terminus-2 x {vanilla, plan-first, tdd, maintainer} on the whole cronspec and gridcalc chains, earlier requests quoted, effort medium, token and call budgets.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-2}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/chains-quoted   # `yuka tasks materialize tasks/chains`: later steps quote the earlier requests
+    exclude_task_names: ["ratelimit", "txnledger", "jpatch"]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, plan-first, tdd, maintainer]

@@ -1,0 +1,86 @@
+# Pilot of a second model, Qwen3.6-35B-A3B, on TSUBAME 4.0 (prepared 2026-11-16, nothing submitted). Five chains
+# pooled show no MaintGap, no SelfBias and no strategy effect with Qwen3.8-27B on both sides (docs/tsubame.md),
+# and the model factor of Maint(P->S), with it H4, has not been tested at all. This run asks whether the candidate
+# can be the second model:
+#   1. Does it serve and work in the harness under the regime: the server starts on two H100s, the thinking-budget
+#      probe passes, the canary passes with both scaffolds, replies parse (format errors, cut replies)?
+#   2. Where does it land as successor on the 27B's code and on human code: ten hand-offs after the first step,
+#      two per chain (the human one and one written by mini-swe-agent, vanilla), two successor steps each. The 27B
+#      passed 26 of the 40 steps on exactly these tasks, so the comparison is paired.
+#   3. Can it write: jpatch and txnledger from scratch, three steps each (the hand-offs it would yield).
+# It is one attempt on a handful of tasks: it shows floor, range or ceiling and how steps end, nothing finer.
+# Regime as for the 27B (thinking_token_budget 8192, reply cap 16,384, 150,000 output tokens and 60 calls per
+# step, 7200 s clock as backstop), except that this model's template has no reasoning_effort: thinking is on at
+# its default (configs/tsubame/models/qwen3.6-35b-a3b.env).
+# Size: per scaffold 12 trials and 26 chain steps plus the canary; both cells in one allocation against one
+# server (16 trials in flight). node_h (2xH100, 0.5 pt/h). The job first downloads the weights from
+# huggingface.co/Qwen/Qwen3.6-35B-A3B (71.9 GB, Apache-2.0) to node-local scratch, which is wiped at job end.
+# Guess, since this model has never run here: ≈1.5 h, walltime 03:00:00, ≈0.7 pt, 1.2 pt at most.
+# No CPU rehearsal is needed: the tasks, the harness and the job scripts are those of job 9404595.
+#   source configs/tsubame.env; source configs/tsubame/models/qwen3.6-35b-a3b.env
+#   uv run yuka matrix configs/experiments/tsubame-model2-pilot.yaml \
+#       --out configs/harbor/generated/tsubame-model2-pilot-qwen3.6-35b-a3b
+#   uv run yuka tsubame plan configs/harbor/generated/tsubame-model2-pilot-qwen3.6-35b-a3b/manifest.json \
+#       --out build/qsub/tsubame-model2-pilot --model-env configs/tsubame/models/qwen3.6-35b-a3b.env \
+#       --walltime 03:00:00 --n-concurrent 8
+name: tsubame-model2-pilot
+description: Pilot of Qwen3.6-35B-A3B as a second model under the budgeted TSUBAME regime - both scaffolds continue ten hand-offs (two per chain, human and 27B-written) and write two chains from scratch, one attempt.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-1}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-8}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 7200 s per step: the budgets below are meant to end a step, not this
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/derived-tsubame-strat-budget   # per chain: the human hand-off after the first step and one written by mini-swe-agent (vanilla)
+    task_names:
+      - cronspec__from-parse__human__dea5851f
+      - cronspec__from-parse__mswea-qwen3.8-27b-fp8-rmed-vanilla__39629a12
+      - jpatch__from-apply__human__14f14329
+      - jpatch__from-apply__mswea-qwen3.8-27b-fp8-rmed-vanilla__2ce823d6
+      - ratelimit__from-bucket__human__4c5bfa5c
+      - ratelimit__from-bucket__mswea-qwen3.8-27b-fp8-rmed-vanilla__42eefd80
+      - txnledger__from-core__human__1dbb9b31
+      - txnledger__from-core__mswea-qwen3.8-27b-fp8-rmed-vanilla__06625751
+  - path: build/tasks/derived-tsubame-strat-budget-gridcalc
+    task_names:
+      - gridcalc__from-formulas__human__902bc0b7
+      - gridcalc__from-formulas__mswea-qwen3.8-27b-fp8-rmed-vanilla__2ea43680
+  - path: build/tasks/chains   # as writer: two chains the 27B writes well (19/24 and 17/24 trials pass every step)
+    task_names: ["jpatch", "txnledger"]
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # output_cost_per_token is the unit of mini-swe-agent's budget, not a price anyone pays: $1 per million output tokens
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"        # 150,000 output tokens per step at the price above; ends the step with LimitsExceeded
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {thinking_token_budget: 8192}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {thinking_token_budget: 8192}}
+      max_length_retries: 2            # three replies cut at max_tokens in one turn end the step (LengthRetriesExceeded)
+      max_turns: 60                    # MaxTurnsReached
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000   # StepTokenBudgetExceeded
+strategies: [vanilla]

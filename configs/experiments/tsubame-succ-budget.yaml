@@ -1,0 +1,72 @@
+# Successor pass on TSUBAME 4.0, budgeted (prepared 2026-11-10). Same hand-off set, agents and model weights as
+# tsubame-succ.yaml; what changes is what ends a step. In the two runs of tsubame-succ the 3600 s clock ended 6 of
+# 59 mini-swe-agent steps and 14-17 of 59 Terminus-2 steps: output over a step's wall time was 40-44 tok/s, so the
+# clock was an output-token budget of ≈150k that moved with the server's load, and the chat template's default
+# reasoning effort (xhigh) let single replies run to the 32k cap. Here:
+#   reasoning   reasoning_effort=medium as a server-side template default (model env qwen3.8-27b-fp8-rmed.env) and
+#               thinking_token_budget=8192 per request from both agents: vLLM closes the reasoning after 8192
+#               tokens. In the earlier Terminus-2 cell 9% of replies reasoned longer and held 56% of its output.
+#   reply cap   max_tokens=16384 (8192 of reasoning plus 8192 of answer; was 32768).
+#   step budget 150,000 output tokens and 60 model calls per step for both agents, the level the clock allowed
+#               before, so a change in pass rates is not a tighter limit. mini-swe-agent has no token limit, only
+#               a cost limit: the model is priced at $1 per million output tokens (input free), so cost_limit 0.15
+#               is 150k output tokens and cost_usd in the outputs reads as millions of output tokens.
+#               Terminus-2: max_step_output_tokens and max_turns (yuka.harbor.agents:Terminus2KillOnCancel).
+#   clock       agent_timeout_multiplier 4.0 = 7200 s, a backstop: 150k tokens at 40 tok/s is 3750 s.
+# The report's "How steps ended" table must show no clock endings; if it does, the pass is not valid.
+# Run tsubame-succ-budget-pilot.yaml first (6 tasks): none of these settings has met the model yet.
+# Sizing: ≤ 59 steps x 150k tokens per cell is the ceiling; the earlier cells recorded ≈2.5M output tokens each.
+# Both cells in one job at 4 trials each (≈350 tok/s in total): ≈4 h expected, walltime 08:00:00, ≈0.9 pt.
+#   source configs/tsubame.env; source configs/tsubame/models/qwen3.8-27b-fp8-rmed.env
+#   uv run yuka matrix configs/experiments/tsubame-succ-budget.yaml \
+#       --out configs/harbor/generated/tsubame-succ-budget-qwen3.8-27b-fp8-rmed
+#   uv run yuka tsubame plan configs/harbor/generated/tsubame-succ-budget-qwen3.8-27b-fp8-rmed/manifest.json \
+#       --out build/qsub/tsubame-succ-budget --model-env configs/tsubame/models/qwen3.8-27b-fp8-rmed.env \
+#       --walltime 08:00:00 --n-concurrent 4
+# Prerequisites as for tsubame-succ.yaml (derived tasks materialised, hand-off rehearsal passed).
+name: tsubame-succ-budget
+description: TSUBAME successor pass with reasoning and step budgets - mini-swe-agent and Terminus-2 (vanilla) continue every hand-off task derived from strategy-pass run 3 and the oracle; Qwen3.8-27B-FP8 at reasoning_effort medium, 8192 thinking tokens per reply, 150k output tokens and 60 calls per step.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-1}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 7200 s per step: the budgets below are meant to end a step, not this
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/derived-tsubame-strat-run3
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # output_cost_per_token is the unit of mini-swe-agent's budget, not a price anyone pays: $1 per million output tokens
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"        # 150,000 output tokens per step at the price above; ends the step with LimitsExceeded
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {thinking_token_budget: 8192}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {thinking_token_budget: 8192}}
+      max_length_retries: 2            # three replies cut at max_tokens in one turn end the step (LengthRetriesExceeded)
+      max_turns: 60                    # MaxTurnsReached
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000   # StepTokenBudgetExceeded
+strategies: [vanilla]

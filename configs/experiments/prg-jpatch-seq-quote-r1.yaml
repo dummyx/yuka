@@ -1,0 +1,54 @@
+# Quoted earlier requests on jpatch `sequences` (prg, prepared 2026-11-20 while TSUBAME jobs 9449946/9449947 wait;
+# no points). Follows the user's decision of 2026-11-19 ("Yes, quote them").
+# In the sequences repeats (analysis/prg-jpatch-seq-rep) Terminus-2 broke behaviour of an earlier step in 12 of its
+# 84 runs, 10 of them `invert_patch`, whose request it never saw: it rewrote the file holding the diff function and
+# `invert_patch` whole. mini-swe-agent broke nothing (0 of 84) and is not run. Same 20 hand-offs (1 human, 19
+# agent-written on TSUBAME), same server, model and budgets; the only change is the end of the instruction:
+#   quote  tasks/derived/tsubame-strat-budget-jpatch-seq-quote (scripts/quote_handoffs.py): the hand-off note, then
+#          the three earlier requests (apply, diff, merge) quoted in order, as `yuka handoff compile` now writes it
+#   none   tasks/derived/tsubame-strat-budget-jpatch-seq, the set the 84 runs used
+# Order on prg, so that drift shows: quote round 1 (2 runs per hand-off), none round 1 (1), quote round 2 (2), none
+# round 2 (1). 120 runs, about 17 h. Analysis: scripts/jpatch_quote_eval.py, written before the run.
+# Stated before the run. Cells: quote (80 runs) against none (the 84 existing runs and the 40 new ones pooled);
+# Fisher's exact test on runs and a permutation test of the arm labels within hand-off, two-sided, Holm over the two:
+#   1. with the earlier requests quoted, Terminus-2 breaks earlier behaviour (a test of an earlier step's suite fails
+#      at the end) in fewer runs (none so far: 12 of 84);
+#   2. with the earlier requests quoted, the strict pass rate is higher (none so far: 63 of 84).
+# Reported, not tested: the new none runs against the old ones (drift), `invert_patch` failures, the step's own
+# suite, tokens, how steps ended, per hand-off. Statement 2 needs a large change to show (from 0.75 to about 0.9).
+# A prg result.
+name: prg-jpatch-seq-quote-r1
+description: Quoted earlier requests on jpatch sequences, arm quote, round 1 - Terminus-2 (vanilla) continues the 20 hand-offs taken after merge, 2 run(s) each.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-2}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: true    # derived tasks carry no image name here; the layers of yuka-task-jpatch are reused from the cache
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/derived/tsubame-strat-budget-jpatch-seq-quote   # 20 tasks, one successor step each (sequences)
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

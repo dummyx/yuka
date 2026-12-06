@@ -1,0 +1,107 @@
+# The strategy matrix with two models on TSUBAME (prepared 2026-11-23, user OK "Yes, prepare it"; nothing submitted).
+#
+# Why: Yuka is the benchmark scaffold x model x strategy, judged by the overall quality of the code. Every result so
+# far has one model per host and protocol; the two models met only on one step of one chain (job 9500086, with the
+# 27B arm taken from earlier runs). This pass gives every scaffold x model x strategy configuration an end-of-chain
+# quality profile from one sample, both models run side by side under the protocol of 2026-11-19 (later steps quote
+# the earlier requests). It is the TSUBAME counterpart of prg-matrix-quote-r1.yaml, with the model factor and with
+# the two chains prg's context cannot hold.
+# Design: this one file, run once per model env:
+#   Qwen3.8-27B-FP8, reasoning_effort medium   configs/tsubame/models/qwen3.8-27b-fp8-rmed.env   node_q
+#   Qwen3.6-35B-A3B, thinking at its default   configs/tsubame/models/qwen3.6-35b-a3b.env        node_h
+# both scaffolds x {vanilla, plan-first, tdd, maintainer}, all five chains whole (ratelimit 3 steps, txnledger 4,
+# jpatch 4, cronspec 3, gridcalc 3; one agent does every step), four attempts, plus the hello-yuka canary:
+# 16 configurations x 5 chains x 4 = 320 chains, 1,088 chain steps. Budgets as in every budgeted pass
+# (thinking_token_budget 8192, reply cap 16,384, 150,000 output tokens and 60 calls per step, 7200 s backstop).
+# No chain is left out for a model: the 35B-A3B passed no hidden suite on gridcalc's first step (job 9500086), and
+# its profile there is still the profile of that configuration.
+#
+# Read per configuration (scripts/matrix_profile.py, extended for the model factor and gridcalc and dry-run on stored
+# chains before submission), every layer side by side, at the end of the chain:
+#   hidden    chains whose every step passed strictly; steps passed
+#   behaviour share of the probe suite's behaviours the code misses at the last probed step: ratelimit `hardening`,
+#             txnledger `persistence`, jpatch `sequences`, gridcalc `restructure` (a run with no importable code
+#             there misses all of them)
+#   tests     share of the defect mutants of the reference at that step that the run's own tests detect
+#   static    size, function length, complexity, duplication, lint findings of the final code
+#   cost      output tokens per chain, steps not ended normally
+# cronspec has no probe suite and no mutants on 2026-11-23, and txnledger's suite stops at `persistence` (its last
+# step is `audit`). Both are read on hidden, static and cost; a suite written later adds to the description and does
+# not enter the statements below.
+#
+# Stated before submission; two-sided, 0.05, Holm over the four; every run counts; behaviours and tests on the four
+# chains with a suite today (256 of the 320 chains):
+#   1. tdd's tests detect a larger share of the mutants than vanilla's (labels permuted within model x scaffold x chain);
+#   2. the four strategies differ in the share of behaviours missed (between-strategy sum of squares, labels
+#      permuted within model x scaffold x chain);
+#   3. the two scaffolds differ in the share of behaviours missed (labels permuted within model x strategy x chain);
+#   4. the two models differ in the share of behaviours missed (labels permuted within scaffold x strategy x chain).
+# Everything else is the profile: every configuration, each factor, model x chain and model x strategy, described
+# with their spread, not tested.
+# What it can show: 4 chains per configuration and chain, so differences between single configurations do not show.
+# The statements are on main effects: 128 probed chains per model and per scaffold, 64 per strategy. Two models of
+# one family are a first second level of the model factor, not a claim about models in general.
+# Not pooled with prg (other quantisation and host) and not with the unquoted TSUBAME passes.
+#
+# Sizing (step times of the stored TSUBAME runs per chain and scaffold; the fourth steps taken as the chain's mean):
+#   27B, mini-swe-agent job   node_q, 8 in flight    about 8.5 h, walltime 11:00:00   about 1.8 pt
+#   27B, Terminus-2 job       node_q, 8 in flight    about 12.5 h, walltime 16:00:00  about 2.6 pt
+#   35B-A3B, one job          node_h, 16 in flight   about 6.5 h, walltime 09:00:00   about 2.7 pt
+# about 7.1 pt expected; 9.0 pt deducted at submission, which is the most it can cost. With three attempts: about
+# 5.4 pt expected (YUKA_N_ATTEMPTS=3 at `yuka matrix`, walltimes 09:00:00 / 12:00:00 / 07:00:00).
+# Needs on the cluster: the current src (quoting in `yuka tasks materialize`) and tasks/chains (txnledger `audit`,
+# jpatch `sequences`, the repaired jpatch reference), `yuka tasks materialize tasks/chains --out
+# build/tasks/chains-quoted --sif-dir "$SIF_DIR"` (the five staged SIFs; no image changes), and the CPU rehearsal
+# (scripts/tsubame/job_rehearsal.sh: its oracle part now runs the quoted chains with the new steps) before any GPU job.
+#   source configs/tsubame.env; source configs/tsubame/models/<model>.env
+#   uv run yuka matrix configs/experiments/tsubame-matrix-quote.yaml \
+#       --out configs/harbor/generated/tsubame-matrix-quote-$YUKA_MODEL_LABEL
+#   uv run yuka tsubame plan configs/harbor/generated/tsubame-matrix-quote-$YUKA_MODEL_LABEL/manifest.json \
+#       --out build/qsub/tsubame-matrix-quote-$YUKA_MODEL_LABEL --model-env configs/tsubame/models/<model>.env \
+#       --n-concurrent 2 --walltime <as above>          # 27B: --bundle-by agent, h_rt=11:00:00 in the mini-swe-agent script
+name: tsubame-matrix-quote
+description: The strategy matrix with two models on TSUBAME - mini-swe-agent and Terminus-2 x {vanilla, plan-first, tdd, maintainer} on all five chains whole, earlier requests quoted, four attempts; run once per model env (Qwen3.8-27B-FP8 at reasoning_effort medium, Qwen3.6-35B-A3B); 8192 thinking tokens per reply, 150k output tokens and 60 calls per step.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-4}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-2}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 7200 s per step: the budgets below are meant to end a step, not this
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/chains-quoted   # `yuka tasks materialize tasks/chains`: all five chains, later steps quote the earlier requests
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # output_cost_per_token is the unit of mini-swe-agent's budget, not a price anyone pays: $1 per million output tokens
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"        # 150,000 output tokens per step at the price above; ends the step with LimitsExceeded
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {thinking_token_budget: 8192}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {thinking_token_budget: 8192}}
+      max_length_retries: 2            # three replies cut at max_tokens in one turn end the step (LengthRetriesExceeded)
+      max_turns: 60                    # MaxTurnsReached
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000   # StepTokenBudgetExceeded
+strategies: [vanilla, plan-first, tdd, maintainer]

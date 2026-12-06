@@ -1,0 +1,63 @@
+# Writer size x maintainer size on prg, second form (2026-11-17, no points). The first form (prg-size-*.yaml) cut
+# every chain to one successor step. Its writer stage showed that the 9B passes a first step only on ratelimit
+# (4 of 8) and txnledger (4 of 8), and on exactly those two steps after the hand-off (`keyed`, `currency`) the 27B
+# is at the ceiling (59 of 59 and 45 of 50 on TSUBAME), so that run could not have shown a writer effect. This form:
+#   chains:              ratelimit and txnledger, cut to three steps (build/size2/chains-3, scripts/prefix_chains.py)
+#   who wrote step one:  human (reference) | Qwen3.8-27B | Qwen3.5-9B, agent code all written on prg, vanilla, under
+#                        the budgeted regime (the 9B's eight passing first steps of the first form are reused)
+#   who continues:       Qwen3.8-27B | Qwen3.5-9B, mini-swe-agent, two steps (`keyed`, `hardening` / `currency`,
+#                        `persistence`); the second is off the ceiling for the 27B (about 65% and 76% on TSUBAME)
+# It bears on size asymmetry (small writer / large maintainer and the reverse) and on SelfBias at the level of the
+# model (does a model continue its own code better than the other model's). Run by scripts/prg/size2.sh.
+# Limits: two chains; prg serves the 27B as NVFP4 at 65,536 tokens of context with effort medium and the 9B as BF16
+# at 131,072 with thinking on and no effort setting, neither with a thinking cap; only code that passed its own
+# step's hidden tests is handed off, which is a harder filter for the 9B than for the 27B. A prg result.
+# This file: the 27B writes the first step of the two chains on prg, both scaffolds, vanilla, four attempts: 16 runs.
+# Steps with reward 1 become hand-offs, next to the two per chain of prg-strat-budget.yaml (same regime, vanilla).
+name: prg-size2-writer-27b
+description: Writer size x maintainer size on prg (second form), writers - Qwen3.8-27B with mini-swe-agent and Terminus-2 (vanilla) writes the first step of ratelimit and txnledger, four attempts.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-4}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false   # same task names and environment as tasks/chains: the chain images on prg are reused
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/size2/chains-1   # ratelimit and txnledger cut to their first step (scripts/prefix_chains.py)
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

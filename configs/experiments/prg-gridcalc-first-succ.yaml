@@ -1,0 +1,61 @@
+# Does the writer's way of use show up after a hand-off? (prg, 2026-11-22, free, no points)
+#
+# The 28 first steps of prg-gridcalc-first-r1/-r2 (Qwen3.8-27B on prg) that passed their hidden suite, 17 written
+# with tdd and 11 with vanilla (both scaffolds), are handed to a successor: the 27B with Terminus-2, vanilla, does
+# the next request, `recalc`, two attempts per hand-off (56 runs). Hand-offs compiled with the earlier request
+# quoted (the 2026-11-19 design; `yuka handoff compile --chains tasks/chains-2 --boundary 1`) into
+# tasks/derived/prg-gridcalc-first-handoff; tasks/chains-2/gridcalc is the chain's first two steps, so the
+# successor does `recalc` only. mini-swe-agent is left out: on prg it ends most gridcalc steps on the 65k context.
+# What the tdd code hands over: its own tests (median 119.5 that pass on the reference, against 1). Among the 28
+# passing first steps handed over, the inherited code misses about as much either way (0.47 behaviours for tdd,
+# 0.36 for vanilla), so the comparison is close to one of the tests left behind; other differences of the code are
+# not controlled. The question is whether the writer's strategy is visible in what the successor delivers.
+#
+# Stated before the run (analysis: scripts/gridcalc_handoff_eval.py, written and dry-run before this started).
+# Per run, after the successor's `recalc`: behaviours missed by the code (probe suite, `formulas` and `recalc`
+# groups; code the probe cannot import misses all of them) and strict pass (reward 1: `recalc` suite and the
+# `formulas` suite both pass). Per hand-off, the mean over its runs; writer-strategy labels permuted among the
+# hand-offs within writer scaffold; two-sided, 0.05, Holm over the two:
+#   1. the code after the successor's step misses fewer behaviours on tdd-written hand-offs than on vanilla-written;
+#   2. the successor's step passes strictly more often on tdd-written hand-offs.
+# Reported, not tested: the inherited behaviours still missed, new misses in `recalc` behaviour, regressions of
+# `formulas` behaviour, whether the successor ran or kept the inherited tests, tokens, endings.
+# What it can show: with 17 and 11 hand-offs, only a large difference. A null result says the writer's tests do not
+# carry over at this size, not that they never do.
+#   scripts/prg/gridcalc_handoff.sh
+name: prg-gridcalc-first-succ
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-2}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/derived/prg-gridcalc-first-handoff
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

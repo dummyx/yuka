@@ -1,0 +1,72 @@
+# Qwen3.5-9B on the first gridcalc step, tdd against vanilla, on prg (2026-11-21, free, no points).
+#
+# Why: on fresh first steps the 27B's tdd runs leave tests that detect far more of the 19 defect mutants than its
+# vanilla runs (prg-gridcalc-first-r1/-r2, 2026-11-20: 0.36 against 0.12, p < 0.001, pre-stated, holds; both TSUBAME
+# samples point the same way). Every result so far has one model per host, and a second model is the factor the
+# benchmark still lacks. This asks whether the strategy effect on the tests left holds for a much weaker model on the
+# same host, task and budgets; it previews the second-model pass proposed for TSUBAME.
+# Differences from the 27B run: the model (Qwen3.5-9B, its own SGLang server on port 30003, context 131,072 against
+# the 27B's 65,536 on prg). Everything else is prg-gridcalc-first-r1.yaml: tasks/first-steps/gridcalc, both scaffolds
+# x {vanilla, tdd}, two rounds of five attempts (this file and prg-gridcalc-first-9b-r2.yaml, identical but for the
+# name), cells alternating vanilla/tdd, round 2 in reverse; effort medium, cap 16,384, 150,000 output tokens and 60
+# calls per step.
+#
+# Stated before the run (analysis: scripts/gridcalc_first_eval.py --experiment prg-gridcalc-first-9b-r1
+# prg-gridcalc-first-9b-r2, unchanged since it read the 27B run). Every run counts, whether or not its hidden suite
+# passed:
+#   1. the tests a tdd run of the 9B leaves detect a larger share of the 19 defect mutants than a vanilla run's.
+#      Difference of means, strategy labels permuted within scaffold, two-sided, 0.05. The one test of this run.
+# Reported, not tested: the same table as for the 27B and the two models side by side (hidden pass, tests valid,
+# behaviours missed among code that can be imported, tokens, endings). A 9B run whose code cannot be imported keeps
+# its tests outcome and has no behaviours count, so the behaviours comparison between the models is selected and
+# only described. It cannot separate "the 9B writes worse tests" from "the 9B does not finish"; the endings and the
+# valid-test counts describe that.
+#   scripts/prg/gridcalc_first_9b.sh: round 1 -> round 2 (the one-step task's oracle passed on 2026-11-20)
+name: prg-gridcalc-first-9b-r1
+description: Qwen3.5-9B, tdd against vanilla on the first gridcalc step alone, on prg - both scaffolds, ten attempts, effort medium, token and call budgets.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-5}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/first-steps
+    task_names: ["gridcalc"]
+models:
+  - name: ${YUKA_MODEL:-openai/Qwen/Qwen3.5-9B}
+    label: qwen3.5-9b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30003/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 131,072; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 131072, max_input_tokens: 114688, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, tdd]

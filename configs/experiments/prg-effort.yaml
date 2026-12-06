@@ -1,0 +1,82 @@
+# Reasoning-effort comparison on prg (2026-11-12, free, runs while TSUBAME job 9349130 waits).
+# The TSUBAME pilot of the budgeted pass changed reasoning effort, thinking budget, reply cap and clock together,
+# so it cannot say what `medium` alone does. Here one thing differs between two arms: the `reasoning_effort` the
+# chat template receives (YUKA_EFFORT = medium or xhigh, sent per request as chat_template_kwargs; xhigh is the
+# template's default and what every run before 2026-11-10 used). Reply cap, step budgets and tasks are the same,
+# and the budgets are in tokens and calls, so the two arms do not depend on how busy the server was.
+# What prg changes against TSUBAME, and why these are not cells of the TSUBAME matrix:
+#   * NVFP4 weights on SGLang 0.5.20 instead of FP8 on vLLM; no thinking_token_budget (SGLang has none);
+#   * a 65,536-token context: with the 16,384 reply cap an input may reach 49,152 tokens. mini-swe-agent does not
+#     compact, and at xhigh its cronspec and jpatch steps needed 50-130k on TSUBAME, so the task set is the two
+#     chains whose steps fit, chosen by chain and not by how any arm did: every ratelimit and txnledger hand-off
+#     (20 tasks, 30 agent steps per cell; human and four strategy predecessors). Both chains were near the
+#     ceiling on TSUBAME, so read tokens, time, context exhaustion and endings first, and passes as a no-harm check.
+# Run both arms with scripts/prg/effort.sh (cells in sequence, two trials in flight: the server runs two requests).
+name: prg-effort-${YUKA_EFFORT:-medium}
+description: Reasoning effort ${YUKA_EFFORT:-medium} under the budgeted-pass limits on the ratelimit and txnledger hand-offs - one arm of the effort comparison on prg.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # backstop; 150k tokens take about 40 min at prg's 63 tok/s per trial
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/derived/tsubame-strat-run3
+    task_names:
+      - ratelimit__from-bucket__human__4c5bfa5c
+      - ratelimit__from-bucket__mswea-qwen3.8-27b-fp8-maintainer__74ecbe26
+      - ratelimit__from-bucket__mswea-qwen3.8-27b-fp8-plan-first__7403e67e
+      - ratelimit__from-bucket__mswea-qwen3.8-27b-fp8-tdd__9ef68d4e
+      - ratelimit__from-bucket__mswea-qwen3.8-27b-fp8-vanilla__6f8e1964
+      - ratelimit__from-keyed__human__4c5bfa5c
+      - ratelimit__from-keyed__mswea-qwen3.8-27b-fp8-maintainer__74ecbe26
+      - ratelimit__from-keyed__mswea-qwen3.8-27b-fp8-plan-first__7403e67e
+      - ratelimit__from-keyed__mswea-qwen3.8-27b-fp8-tdd__9ef68d4e
+      - ratelimit__from-keyed__mswea-qwen3.8-27b-fp8-vanilla__6f8e1964
+      - txnledger__from-core__human__1dbb9b31
+      - txnledger__from-core__mswea-qwen3.8-27b-fp8-maintainer__2191a85b
+      - txnledger__from-core__mswea-qwen3.8-27b-fp8-plan-first__5f99d921
+      - txnledger__from-core__mswea-qwen3.8-27b-fp8-tdd__b51fd801
+      - txnledger__from-core__mswea-qwen3.8-27b-fp8-vanilla__81e0d371
+      - txnledger__from-currency__human__1dbb9b31
+      - txnledger__from-currency__mswea-qwen3.8-27b-fp8-maintainer__2191a85b
+      - txnledger__from-currency__mswea-qwen3.8-27b-fp8-plan-first__5f99d921
+      - txnledger__from-currency__mswea-qwen3.8-27b-fp8-tdd__b51fd801
+      - txnledger__from-currency__mswea-qwen3.8-27b-fp8-vanilla__81e0d371
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-r${YUKA_EFFORT:-medium}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # 65536 served; output_cost_per_token is the unit of mini-swe-agent's token budget, not a price
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"        # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: "${YUKA_EFFORT:-medium}"}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: "${YUKA_EFFORT:-medium}"}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

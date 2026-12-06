@@ -1,0 +1,76 @@
+# Round 2 of prg-gridcalc-first-r1.yaml (see there for the design and the statement); identical but for the name.
+# Tests left by tdd against vanilla on the first gridcalc step, fresh sample on prg (2026-11-20, free, no points).
+#
+# Why: in both TSUBAME gridcalc strategy samples the tests a tdd run leaves after `formulas` detect more of the 19
+# defect mutants of the reference than a vanilla run's (first sample 0.35 against 0.11, p = 0.006; second sample,
+# where it was stated before the run, 0.39 against 0.23, p = 0.027, short of the Holm threshold 0.017; pooled +0.18,
+# p = 0.0003, not stated before). It is the only strategy effect on code quality seen on gridcalc, so it is checked
+# here on runs that have nothing to do with the samples it was found in. This is prg: another quantisation
+# (NVFP4), another server (SGLang), a 65,536 context; the result is a prg result and is not pooled with TSUBAME.
+#
+# Task: tasks/first-steps/gridcalc, the chain's first step alone (same environment, instruction, hidden suite).
+# Both scaffolds x {vanilla, tdd}, 10 attempts each: 40 first steps (plus 40 hello-yuka canaries), run as two rounds of
+# five attempts (this file, round 1, and prg-gridcalc-first-r2.yaml, identical but for the name) with the four cells
+# alternating vanilla/tdd within each round, so that drift of the server cannot line up with the strategy. Same regime
+# as prg-gridcalc.yaml (effort medium, cap 16,384, 150,000 output tokens and 60 calls per step, 7200 s backstop).
+#
+# Stated before the run (analysis: scripts/gridcalc_first_eval.py, written and dry-run on the TSUBAME samples before
+# this started). Every run counts, whether or not its hidden suite passed:
+#   1. the tests a tdd run leaves detect a larger share of the 19 defect mutants than a vanilla run's. Statistic:
+#      difference of the two strategies' mean shares; permutation of the strategy labels within scaffold, two-sided,
+#      0.05. The one test of this run.
+# Reported, not tested: per scaffold; the share among runs that left at least one valid test; tests valid on the
+# reference; behaviours missed (probe suite); hidden pass rate; tokens; how the steps ended.
+# Expected power: with a true difference of +0.16 and the spread of the second TSUBAME sample (sd 0.15 in both
+# strategies), 20 runs per strategy find it about nine times in ten; at half that difference about four in ten. A run on prg can show the effect again; it cannot show its absence
+# on TSUBAME's model.
+#   scripts/prg/gridcalc_first.sh: oracle (prg-gridcalc-first-oracle.yaml) -> round 1 -> round 2 -> probes -> analysis
+#   (scripts/gridcalc_first_eval.py --experiment prg-gridcalc-first-r1 prg-gridcalc-first-r2)
+name: prg-gridcalc-first-r2
+description: tdd against vanilla on the first gridcalc step alone, on prg - both scaffolds, ten attempts, effort medium, token and call budgets.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-5}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: false
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+  - path: tasks/first-steps
+    task_names: ["gridcalc"]
+models:
+  - name: ${YUKA_MODEL:-openai/RadixArk/Qwen3.8-27B-NVFP4}
+    label: qwen3.8-27b-nvfp4-rmed
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30002/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 65,536 with 16,384 reserved for the reply; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 65536, max_input_tokens: 49152, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {chat_template_kwargs: {reasoning_effort: medium}}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, tdd]

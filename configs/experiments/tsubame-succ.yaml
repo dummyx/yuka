@@ -1,0 +1,65 @@
+# Superseded 2026-11-10 by tsubame-succ-budget.yaml: both runs of this file were clock-bound (the chat template's
+# default reasoning effort is xhigh and the 3600 s step was a load-dependent token budget; docs/tsubame.md).
+# Successor pass on TSUBAME 4.0 (prepared 2026-11-07): the cross-agent maintainability matrix with a
+# strategy axis on the writer side. Every derived task of tasks/derived/tsubame-strat-run3 (31 from
+# the run-3 strategy pass, one per passing chain x boundary x strategy, plus the 8 human-row tasks
+# from the oracle, deduplicated by snapshot hash) is continued by mini-swe-agent and by Terminus-2,
+# both vanilla, Qwen3.8-27B-FP8 served in-allocation. 2 cells x 39 tasks = 78 trials, 59 agent
+# steps per cell (47 agent-row + 12 human-row; boundary-1 tasks have two steps). Plus hello-yuka
+# as the canary for the served model (docs/tsubame.md: check every mswea hello-yuka reward is 1).
+# Sizing at run 3's 21 min per mswea step with 8 trials in flight: ≈20 agent-hours per cell,
+# both cells concurrent at 4 trials each -> ≈5-6 h node_q, ≈1.3-1.5 pt. Walltime 08:00:00
+# (the ledger deducts 0.8 x h_rt at submission and settles to the actual run).
+# Prerequisites: tasks/derived/tsubame-strat-run3 synced to the cluster (rsync does not exclude
+# it) and materialised: uv run yuka tasks materialize tasks/derived/tsubame-strat-run3 \
+#     --out build/tasks/derived-tsubame-strat-run3 --sif-dir $SIF_DIR
+# and the hand-off CPU rehearsal (part 8 of scripts/tsubame/job_rehearsal.sh) passed.
+#   YUKA_MODEL_LABEL=qwen3.8-27b-fp8 uv run yuka matrix configs/experiments/tsubame-succ.yaml \
+#       --out configs/harbor/generated/tsubame-succ-qwen3.8-27b-fp8
+#   uv run yuka tsubame plan configs/harbor/generated/tsubame-succ-qwen3.8-27b-fp8/manifest.json \
+#       --out build/qsub/tsubame-succ --model-env configs/tsubame/models/qwen3.8-27b-fp8.env \
+#       --walltime 08:00:00 --n-concurrent 4
+# ${VAR} values come from configs/tsubame.env + the model env (sourced by the job script before `yuka matrix`).
+name: tsubame-succ
+description: TSUBAME successor pass - mini-swe-agent and Terminus-2 (vanilla) continue every hand-off task derived from strategy-pass run 3 and the oracle, Qwen3.8-27B-FP8 served in-allocation.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-1}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 2.0   # 3600 s steps, as in the strategy pass (10 of 48 steps exceeded 1800 s there)
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}   # keep bind-paths (/etc/hosts etc.); Harbor's default also drops them
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/derived-tsubame-strat-run3
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 32768, input_cost_per_token: 0.0, output_cost_per_token: 0.0}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix   # skips the in-sandbox install (pre-baked in yuka-base:0.2)
+    # same reply cap and strike count as strategy-pass run 3 (32k, six strikes): the cap was hit 7x there and ended nothing
+    kwargs: {version: "2.4.6", cost_limit: "0", max_tokens: 32768, config: {agent: {step_limit: 60, max_consecutive_format_errors: 6}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel   # kills the tmux session when a step times out (rehearsal part 7)
+    # Harbor's Terminus-2 sends no max_tokens, so a reasoning reply can run to the end of the 131k context: in the first
+    # successor run (job 9295576, 2026-11-07) at least 4 of its 14 timeouts were one reply generating for the whole hour.
+    # llm_call_kwargs reaches the completion request; same cap as mini-swe-agent. Added after run 1, which ran without it.
+    # The cap alone did not help (job 9306569: 17 timeouts, same stalls): Terminus-2 re-queries the model recursively and
+    # invisibly whenever a reply ends with finish_reason=length (harbor terminus_2.py, OutputLengthExceededError handler).
+    # Since 2026-11-08 Terminus2KillOnCancel counts those re-queries, logs them, writes terminus2.exit.json per step and
+    # ends the step with LengthRetriesExceeded after max_length_retries of them in one turn: 2 = three capped replies in
+    # a row, mini-swe-agent's default strike count (docs/examples/tsubame-succ-report.md).
+    kwargs: {llm_call_kwargs: {max_tokens: 32768}, max_length_retries: 2}
+strategies: [vanilla]

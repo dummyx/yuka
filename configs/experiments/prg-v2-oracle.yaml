@@ -1,0 +1,19 @@
+# Oracle over the six Benchmark v2 brownfield tasks in the container on prg (Docker, no model): the workspace swap to
+# the reference snapshot, the verifier with the earlier suites, and the reference solution of the step rewarded 1.
+# Gate of scripts/prg/v2_brown.sh; see prg-v2-brown-r1.yaml.
+name: prg-v2-oracle
+description: Oracle run over the six Benchmark v2 brownfield tasks (Docker). Reference check.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  force_build: true    # derived tasks carry no image name here; the chain images' layers are reused from the cache
+  delete: true
+  extra:
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/v2-brownfield
+agents:
+  - name: oracle
+strategies: [vanilla]

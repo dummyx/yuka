@@ -1,0 +1,49 @@
+# Canary for Qwen3.5-9B on prg: hello-yuka with both scaffolds, before the ten hand-offs of prg-model9b-pilot.yaml.
+# It shows whether the model loads on SGLang 0.5.20 at all, calls tools in the format each scaffold expects, and
+# ends a step by itself. scripts/prg/model9b.sh runs the pilot cell only for a scaffold whose canary scores 1.
+name: prg-model9b-smoke
+description: Canary for Qwen3.5-9B on prg - hello-yuka with mini-swe-agent and Terminus-2.
+jobs_dir: jobs
+n_attempts: ${YUKA_N_ATTEMPTS:-1}
+n_concurrent_trials: 2          # the server runs max-running-requests=2
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 1800 s chain steps -> 7200 s: a backstop, the budgets below end a step first
+environment:
+  type: docker
+  force_build: true    # derived tasks carry no image name here; the chain images' layers are reused from the cache
+  delete: true
+  extra:
+    extra_docker_compose: [configs/harbor/overlays/host-network.yaml]   # ufw on prg blocks container->host
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/dev
+    task_names: ["hello-yuka"]
+models:
+  - name: ${YUKA_MODEL:-openai/Qwen/Qwen3.5-9B}
+    label: qwen3.5-9b
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:30003/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # context 131,072 as on TSUBAME; $1 per million output tokens turns mini-swe-agent's cost limit into a token budget
+    model_info: {max_tokens: 131072, max_input_tokens: 114688, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"            # 150,000 output tokens per step
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {top_p: 0.95, extra_body: {top_k: 20}}}   # the 27B's sampling defaults; this model ships none
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, top_p: 0.95, extra_body: {top_k: 20}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla]

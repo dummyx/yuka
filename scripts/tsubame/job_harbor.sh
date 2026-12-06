@@ -20,7 +20,7 @@ MODEL_ENV="__MODEL_ENV__"
 export PATH="$HOME/.local/bin:$PATH"
 export RAYON_NUM_THREADS=8 UV_CONCURRENT_DOWNLOADS=8 UV_CONCURRENT_INSTALLS=8
 mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR" "$JOBS_DIR" logs
-export TMPDIR=${T4TMPDIR:-/tmp}            # tmux sockets / staging on node-local NVMe, not Lustre
+export TMPDIR=${T4TMPDIR:?T4TMPDIR unset: run this only as a job on a compute node (AI-agent policy: never /tmp)}            # tmux sockets / staging on node-local NVMe, not Lustre
 # Harbor stages uploads/downloads for its singularity sandboxes in tempfile.mkdtemp() and the
 # sandboxes run under Apptainer's "fakeroot command" (libfakeroot keyed by device+inode). On XFS
 # ($T4TMPDIR) freed inode numbers are reused within seconds, so a file uploaded after an artifact
@@ -44,6 +44,7 @@ export YUKA_N_CONCURRENT=$N_CONCURRENT
 export YUKA_SERVE_DIR="$TMPDIR/yuka-serve"      # node-local: pid/key/log never touch Lustre
 export YUKA_SERVE_SCRATCH="$TMPDIR/yuka-serve-scratch"   # container /root and /tmp for vLLM caches
 cleanup() {
+  [ -n "${LOAD_LOG_PID:-}" ] && kill "$LOAD_LOG_PID" 2>/dev/null
   uv run yuka serve stop -p "$YUKA_SERVE_PROFILE" >/dev/null 2>&1 || true
   # $T4TMPDIR is wiped at job end: keep the server log next to the jobs for post-mortems.
   mkdir -p "$JOBS_DIR/serve-logs" && cp "$YUKA_SERVE_DIR/$YUKA_SERVE_PROFILE/server.log" "$JOBS_DIR/serve-logs/${JOB_ID:-nojob}__${YUKA_MODEL_LABEL:-model}.server.log" 2>/dev/null || true
@@ -63,9 +64,49 @@ if [ -n "${VLLM_MODEL:-}" ]; then
   uv run yuka serve start -p "$YUKA_SERVE_PROFILE" --wait || { uv run yuka serve logs -p "$YUKA_SERVE_PROFILE" --n 80; exit 1; }
   eval "$(uv run yuka serve env -p "$YUKA_SERVE_PROFILE")"
   echo "server ready $(date): $YUKA_MODEL at $YUKA_BASE_URL"
+  if [ -n "${VLLM_CHAT_TEMPLATE_KWARGS:-}" ]; then
+    # a model env that sets template defaults (reasoning effort) must see them in the server's own argument dump
+    grep -m1 -o "'default_chat_template_kwargs': {[^}]*}" "$YUKA_SERVE_DIR/$YUKA_SERVE_PROFILE/server.log" \
+      || { echo "VLLM_CHAT_TEMPLATE_KWARGS=$VLLM_CHAT_TEMPLATE_KWARGS is set but the server log shows no default_chat_template_kwargs; not running"; exit 1; }
+  fi
 fi
-# the job configs were generated at plan time with the same env; regenerate so the endpoint/key of this node are in them
-uv run yuka matrix "$EXPERIMENT" --out "$CONFIG_DIR" --no-print-commands >/dev/null
+# Load of the node, once a minute, next to the server log (added 2026-11-26: the two 27B jobs of tsubame-matrix-quote
+# kept 7 of 32 request slots busy and nothing recorded what the GPU did). One line per GPU: time, index, utilisation %,
+# memory used MiB, power W; and one line for the job's CPU time in seconds where the node shows the job's cgroup.
+mkdir -p "$JOBS_DIR/serve-logs"
+LOAD_LOG="$JOBS_DIR/serve-logs/${JOB_ID:-nojob}__${YUKA_MODEL_LABEL:-model}.load.csv"
+(
+  cg="/sys/fs/cgroup$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup 2>/dev/null)/cpu.stat"
+  while true; do
+    nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,power.draw --format=csv,noheader,nounits 2>/dev/null | sed 's/^/gpu, /'
+    [ -r "$cg" ] && echo "cpu, $(date '+%Y/%m/%d %H:%M:%S'), $(awk '$1 == "usage_usec" {printf "%.0f", $2 / 1e6}' "$cg"), $(nproc)"
+    sleep 60
+  done
+) >> "$LOAD_LOG" 2>/dev/null &
+LOAD_LOG_PID=$!
+
+# YUKA_LOAD_TEST=1: before any cell, measure what more requests at once cost a single request (scripts/tsubame/load_test.py;
+# levels in YUKA_LOAD_LEVELS, seconds per level in YUKA_LOAD_SECONDS; about four minutes a level). Off by default, so a job
+# that does not ask for it runs exactly as before. Its result does not decide anything in this job: N_CONCURRENT is fixed.
+# Set at plan time (`yuka tsubame plan --load-test`), not with `qsub -v`, which the TSUBAME AI-agent policy does not allow.
+YUKA_LOAD_TEST=__LOAD_TEST__
+if [ "$YUKA_LOAD_TEST" = "1" ] && [ -n "${YUKA_BASE_URL:-}" ]; then
+  echo "=== load test start $(date)"
+  uv run python scripts/tsubame/load_test.py --base-url "$YUKA_BASE_URL" --model "${VLLM_SERVED_NAME:-$YUKA_MODEL}" \
+    --levels ${YUKA_LOAD_LEVELS:-8 16 24} --seconds "${YUKA_LOAD_SECONDS:-150}" --extra-body "${VLLM_PROBE_EXTRA_BODY:-}" \
+    --out "$JOBS_DIR/serve-logs/${JOB_ID:-nojob}__${YUKA_MODEL_LABEL:-model}.loadtest.json" || echo "load test failed (rc=$?); the cells run all the same"
+  echo "=== load test end $(date)"
+fi
+
+# the job configs were generated at plan time with the same env; regenerate so the endpoint/key of this node are in them.
+# Fatal if it fails: on 2026-11-08 (job 9305854) a manifest synced from the laptop pointed EXPERIMENT at a /Users path,
+# the regeneration failed, and the stale cell YAMLs (model "unset-model") ran 40 trials against a model that did not exist.
+uv run yuka matrix "$EXPERIMENT" --out "$CONFIG_DIR" --no-print-commands >/dev/null || { echo "yuka matrix $EXPERIMENT failed; not running stale cell configs"; exit 1; }
+if [ -n "${YUKA_MODEL:-}" ]; then
+  for JOB_NAME in "${JOB_NAMES[@]}"; do
+    grep -q "model_name: ${YUKA_MODEL}\b" "$CONFIG_DIR/$JOB_NAME.yaml" || { echo "$CONFIG_DIR/$JOB_NAME.yaml does not name the served model $YUKA_MODEL:"; grep -n "model_name" "$CONFIG_DIR/$JOB_NAME.yaml"; exit 1; }
+  done
+fi
 
 # Cells run concurrently against the shared server (handbook: background them, then `wait`);
 # YUKA_CELLS_PARALLEL=0 runs them one after another. Each cell logs to logs/<cell>.<job id>.log.

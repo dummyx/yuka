@@ -1,0 +1,17 @@
+# Oracle on the four-step txnledger chain in the container on prg: the reference of the appended `audit` step must
+# score 1 on every step before any model run (scripts/prg/txn_audit.sh).
+name: prg-txn-audit-oracle
+description: Oracle run over the txnledger chain with the appended audit step (Docker). Reference check.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  force_build: true    # the chain gained a step: never reuse an image built for the three-step task
+  delete: true
+datasets:
+  - path: tasks/chains
+    task_names: ["txnledger"]
+agents:
+  - name: oracle
+strategies: [vanilla]

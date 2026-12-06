@@ -1,0 +1,17 @@
+# Oracle over the one-step gridcalc task on prg (Docker, no model): image build, verifier, reference solution
+# rewarded 1. See prg-gridcalc-first.yaml.
+name: prg-gridcalc-first-oracle
+description: Oracle run over the first gridcalc step alone (Docker). Reference check.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 1
+environment:
+  type: docker
+  force_build: false
+  delete: true
+datasets:
+  - path: tasks/first-steps
+    task_names: ["gridcalc"]
+agents:
+  - name: oracle
+strategies: [vanilla]

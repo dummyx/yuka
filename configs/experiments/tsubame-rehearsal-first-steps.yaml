@@ -1,0 +1,21 @@
+# Rehearsal step 10 (scripts/tsubame/job_rehearsal.sh, added 2026-11-21): the oracle on the one-step gridcalc task
+# under the singularity backend, three attempts; every step must be rewarded 1. First run of tasks/first-steps on the
+# cluster (on prg under Docker: prg-gridcalc-first-oracle, rewarded 1 on 2026-11-20).
+name: tsubame-rehearsal-first-steps
+description: Oracle on the one-step gridcalc task under the singularity backend, 3 attempts.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-3}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-3}
+timeout_multiplier: 1.0
+environment:
+  type: ${SANDBOX_TYPE:-singularity}
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/first-steps
+    task_names: ["gridcalc"]
+agents:
+  - name: oracle
+strategies: [vanilla]

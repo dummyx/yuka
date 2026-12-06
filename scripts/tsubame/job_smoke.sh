@@ -13,7 +13,7 @@ module purge 2>/dev/null || true
 source "${YUKA_ENV_FILE:-$HOME/yuka/configs/tsubame.env}"
 export PATH="$HOME/.local/bin:$PATH"
 export RAYON_NUM_THREADS=8 UV_CONCURRENT_DOWNLOADS=8 UV_CONCURRENT_INSTALLS=8
-export TMPDIR=${T4TMPDIR:-/tmp}
+export TMPDIR=${T4TMPDIR:?T4TMPDIR unset: run this only as a job on a compute node (AI-agent policy: never /tmp)}
 export HARBOR_TMPDIR="$YUKA_GS/tmp/harbor-${JOB_ID:-$$}"   # Harbor staging on Lustre: XFS inode reuse breaks fakeroot (see docs/tsubame.md)
 mkdir -p "$HARBOR_TMPDIR"; trap 'rm -rf "$HARBOR_TMPDIR"' EXIT
 mkdir -p "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR" "$SIF_DIR" logs

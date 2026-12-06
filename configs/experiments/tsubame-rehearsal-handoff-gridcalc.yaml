@@ -1,0 +1,27 @@
+# CPU-only rehearsal, part 9 (no model): the hand-off workspace swap on two gridcalc hand-offs, run by
+# job_rehearsal.sh only when tasks/derived/tsubame-strat-budget-gridcalc is synced (the task set of
+# tsubame-succ-gridcalc.yaml; until 2026-11-15 evening the pilot's prg-gridcalc2, job 9399498). The
+# derived tasks start from the SIF, the hidden suites run there (the recalc suite builds a
+# 3,000-cell chain) and the oracle's reference meets an agent-written package with other module
+# names. Same checks as tsubame-rehearsal-handoff.yaml: predecessor-only files in the first step's
+# workspace artifact, .yuka_handoff/ and setup.sh gone, every step 1, no exception.
+name: tsubame-rehearsal-handoff-gridcalc
+description: Oracle on two gridcalc hand-off tasks under the singularity backend (workspace-swap check), no model.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: 1
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+environment:
+  type: ${SANDBOX_TYPE:-singularity}
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/derived-tsubame-strat-budget-gridcalc   # each has predecessor-only files (ast.py, lexer.py, parser.py, tests/...; calc.py, ...)
+    task_names:
+      - gridcalc__from-formulas__terminus2-qwen3.8-27b-fp8-rmed-tdd__4baf0f5c       # two steps: recalc, restructure
+      - gridcalc__from-recalc__mswea-qwen3.8-27b-fp8-rmed-maintainer__30f331d5      # one step: restructure
+agents:
+  - name: oracle
+strategies: [vanilla]

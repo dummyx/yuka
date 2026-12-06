@@ -1,0 +1,78 @@
+# Pilot of the gridcalc chain on TSUBAME 4.0 (prepared 2026-11-15, nothing submitted). The chain was calibrated on
+# prg only (docs/tsubame.md, "Harder chain: gridcalc"): after the trim, the first step after a hand-off passed
+# `recalc` 12 of 20 times and `restructure` 3 of 8, but every mini-swe-agent step there ended on prg's 65,536-token
+# context limit and 19 of 24 Terminus-2 steps on the step budget, with no thinking cap. This run repeats that
+# successor round under the cluster's regime, on the same seven hand-off tasks (tasks/derived/prg-gridcalc2, written
+# on prg by the NVFP4 build of the same model), both scaffolds, two attempts, so that 12/20 and 3/8 each get a
+# TSUBAME counterpart and only the regime differs. It answers:
+#   1. Does `recalc` after a hand-off stay off the floor and off the ceiling here?
+#   2. Is `restructure` too hard, or was it cut short by prg's limits? ("How steps ended" and the failed tests.)
+#   3. Do gridcalc steps fit the regime at all: any clock ending, how many end on the budget, do mini-swe-agent
+#      prompts reach the 120,000-token input limit, does Terminus-2 summarise (its sub-calls now count against
+#      the step budget)?
+# It does not give writer pass rates under this regime (the snapshots are prg's) and it is not matrix data.
+# Regime exactly as tsubame-strat-budget.yaml / tsubame-succ2-*.yaml: reasoning_effort medium server-side (model env
+# qwen3.8-27b-fp8-rmed.env), thinking_token_budget 8192, reply cap 16,384, 150,000 output tokens and 60 calls per
+# step, 7200 s clock as backstop.
+# Size: per scaffold 14 trials, 24 chain steps (10 recalc, 10 restructure after it, 4 restructure first) plus the
+# canary. Two allocations, one per scaffold (`--bundle-by agent`), 8 trials in flight each. From the second
+# successor pass (18.4M output tokens in 19.2 node-hours, ≈270 tok/s per node; cronspec, the heaviest chain there,
+# averaged 60k tokens per step with mini-swe-agent and 93k with Terminus-2):
+#   mini-swe-agent job  ≈2.2 h expected at ≈90k tokens per step, walltime 04:00:00, ≈0.5 pt
+#   Terminus-2 job      ≈3.0 h expected at ≈120k tokens per step, walltime 05:00:00, ≈0.65 pt
+# ≈1.1 pt expected; 1.8 pt if both run to their walltime (24 steps at the 166k ceiling are 4.1 h).
+# Before it: the gridcalc SIF (job_build_sifs.sh, cpu_16, 30 min request, ≈0.02 pt) and the CPU rehearsal
+# (job_rehearsal.sh, cpu_4, ≈40 min, ≈0.01 pt), which materialises this set and runs the oracle on the chain and
+# on two of these hand-offs.
+#   source configs/tsubame.env; source configs/tsubame/models/qwen3.8-27b-fp8-rmed.env
+#   uv run yuka matrix configs/experiments/tsubame-gridcalc-pilot.yaml \
+#       --out configs/harbor/generated/tsubame-gridcalc-pilot-qwen3.8-27b-fp8-rmed
+#   uv run yuka tsubame plan configs/harbor/generated/tsubame-gridcalc-pilot-qwen3.8-27b-fp8-rmed/manifest.json \
+#       --out build/qsub/tsubame-gridcalc-pilot --model-env configs/tsubame/models/qwen3.8-27b-fp8-rmed.env \
+#       --bundle-by agent --walltime 05:00:00 --n-concurrent 8     # then h_rt=04:00:00 in the mini-swe-agent script
+name: tsubame-gridcalc-pilot
+description: Pilot of the gridcalc chain under the budgeted TSUBAME regime - both scaffolds continue the seven prg-written hand-offs (after formulas and after recalc), two attempts, to measure pass rates and step endings for recalc and restructure.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-2}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-8}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 7200 s per step: the budgets below are meant to end a step, not this
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/derived-prg-gridcalc2   # all 7: human after formulas and recalc, 4 agent snapshots after formulas, 1 after recalc
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    # output_cost_per_token is the unit of mini-swe-agent's budget, not a price anyone pays: $1 per million output tokens
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"        # 150,000 output tokens per step at the price above; ends the step with LimitsExceeded
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {thinking_token_budget: 8192}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {thinking_token_budget: 8192}}
+      max_length_retries: 2            # three replies cut at max_tokens in one turn end the step (LengthRetriesExceeded)
+      max_turns: 60                    # MaxTurnsReached
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000   # StepTokenBudgetExceeded
+strategies: [vanilla]

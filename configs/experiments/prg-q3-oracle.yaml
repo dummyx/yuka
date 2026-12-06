@@ -1,0 +1,18 @@
+# Oracle over every matched hand-off task in the container on prg (Docker, no model): the swap to the inherited state,
+# the verifier with the earlier suites, the reference solution of the step rewarded 1. Gate of scripts/prg/q3.sh.
+name: prg-q3-oracle
+description: Oracle run over the matched hand-off tasks (Docker). Reference check.
+jobs_dir: jobs
+n_attempts: 1
+n_concurrent_trials: 2
+environment:
+  type: docker
+  force_build: true    # derived tasks carry no image name here; the chain images' layers are reused from the cache
+  delete: true
+  extra:
+    import_path: yuka.harbor.envs:DockerSafeNames
+datasets:
+  - path: tasks/derived/prg-q3
+agents:
+  - name: oracle
+strategies: [vanilla]
