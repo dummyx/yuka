@@ -1,6 +1,17 @@
 # Ideas and research questions
 
-The project's novelty claim is the **cross-agent maintainability** layer; everything else is
+> **Reading guide (2026-11-24).** Written between 2026-10-28 and 2026-11-03, under the framing in
+> which the hand-off (cross-agent maintainability) was the project's claim. Since 2026-11-18 the
+> project is read as a benchmark of ways of using coding agents judged by the overall quality of the
+> code they produce, with the hand-off as one candidate measure
+> ([`design.md`, "Reframing"](design.md#reframing-2026-11-18)). The ideas below are kept as written.
+> The hypotheses H1 to H4 of section A.1 are the ones the experiment records up to 2026-11-17 cite
+> ("H2 is not supported", "H4 has not been tested at all"); they are not the proposals H1 to H7 of
+> `design.md`. Section G at the end lists which ideas were run.
+> The "human" row of these ideas was never realised: the reference solutions of every chain were
+> written by a model (user, 2026-11-24), so read "human" below as "reference".
+
+(As framed until 2026-11-18.) The project's novelty claim is the **cross-agent maintainability** layer; everything else is
 careful engineering around existing substrates. Since 2026-11-03 the claim is stated as the
 factorial (who wrote × who maintains × how each was told to work, on open-weight models with
 repeats) rather than as "agent code is less maintainable", which CodeThread, ChainSWE,
@@ -124,3 +135,20 @@ A cheap, predictive subset would be directly useful to practitioners as a merge 
 * Small task count: the pilot has two chains (four since 2026-11-01, when `cronspec` and
   `jpatch` were added; no paid run has used them yet); the hand-off matrix multiplies trials
   but not chains, so conclusions are about these codebases until the mined chains land.
+  [Added 2026-11-24: there are five chains since gridcalc was written (2026-11-13), and paid runs
+  have used cronspec and jpatch since the strategy pass of 2026-11-02; see the index of the
+  [experiment log](experiments/README.md).]
+
+## G. Which of these were run (added 2026-11-24)
+
+Pointers into the experiment log. What each run showed, and its limits, is in the section named,
+not here.
+
+| idea | records |
+|---|---|
+| A.1 the hand-off matrix with a human row; H2 (`SelfBias`) and H3 (strategies) | [E08](experiments/01-first-runs.md#e08), [E09](experiments/02-budgeted-handoff-matrices.md#e09), [E12](experiments/02-budgeted-handoff-matrices.md#e12), [E14](experiments/02-budgeted-handoff-matrices.md#e14), [E18](experiments/02-budgeted-handoff-matrices.md#e18) |
+| A.1 H4 and C "model-size pairs" | [E20](experiments/02-budgeted-handoff-matrices.md#e20), [E22](experiments/02-budgeted-handoff-matrices.md#e22), [E24](experiments/03-writer-size-and-quality-measures.md#e24), [E25](experiments/03-writer-size-and-quality-measures.md#e25), [E26](experiments/03-writer-size-and-quality-measures.md#e26) |
+| A.3 cost of maintenance (`CostTax`) | [E09](experiments/02-budgeted-handoff-matrices.md#e09), [E12](experiments/02-budgeted-handoff-matrices.md#e12) |
+| A.5 hand-offs from predecessors that did not pass | [E30](experiments/03-writer-size-and-quality-measures.md#e30), [E32](experiments/03-writer-size-and-quality-measures.md#e32) |
+| B which code metrics predict what the next agent can do | [E25](experiments/03-writer-size-and-quality-measures.md#e25) (exploratory part), [E27](experiments/03-writer-size-and-quality-measures.md#e27) |
+| B test quality of agent-written tests, by mutants | [E28](experiments/03-writer-size-and-quality-measures.md#e28), [E31](experiments/03-writer-size-and-quality-measures.md#e31), [E34](experiments/04-strategies-models-quoted-protocol.md#e34), [E36](experiments/04-strategies-models-quoted-protocol.md#e36) |
