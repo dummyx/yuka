@@ -1,1 +1,1 @@
-{"order": ["apply", "diff", "merge"], "workdir": "/app"}
+{"order": ["apply", "diff", "merge", "sequences"], "workdir": "/app"}

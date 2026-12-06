@@ -1,0 +1,49 @@
+schema_version = "1.4"
+artifacts = [
+  { source = "/app", destination = "workspace", exclude = [".venv", "__pycache__", "*.pyc", ".pytest_cache", ".ruff_cache", "node_modules"] },
+]
+
+
+# The first two steps of the gridcalc chain (tasks/chains/gridcalc), for hand-offs whose successor does `recalc`
+# only (2026-11-22). Same environment, instructions and hidden suites as the chain's first two steps.
+#
+# Yuka maintenance chain: three dependent feature requests on one small codebase.
+# Every step is verified with its own hidden suite plus all earlier suites (regression).
+# No early stopping: later steps still run after a failed step so the analysis can
+# condition on predecessor quality. Workspace snapshots are collected after every step
+# and are the input to the quality analysis and the cross-agent hand-off compiler.
+
+multi_step_reward_strategy = "mean"
+
+[task]
+name = "yuka/gridcalc"
+description = "First two steps of the gridcalc chain. Maintenance chain on a small spreadsheet engine: formula parsing and evaluation -> dependency tracking with incremental recalculation and cycles -> row/column insertion and deletion with reference rewriting, plus a latent reversed-range bug."
+keywords = ["yuka", "chain", "python", "maintainability"]
+
+[metadata]
+difficulty = "medium"
+category = "software-engineering"
+yuka_kind = "chain"
+yuka_language = "python"
+yuka_package = "gridcalc"
+yuka_steps = ["formulas", "recalc"]
+
+[agent]
+timeout_sec = 1800.0
+
+[verifier]
+timeout_sec = 300.0
+environment_mode = "shared"
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+workdir = "/app"
+
+
+[[steps]]
+name = "formulas"
+
+[[steps]]
+name = "recalc"

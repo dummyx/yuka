@@ -1,0 +1,42 @@
+{
+  "chain": "txnledger",
+  "boundary": 3,
+  "predecessor_steps": [
+    "core",
+    "currency",
+    "persistence"
+  ],
+  "successor_steps": [
+    "audit"
+  ],
+  "predecessor": {
+    "job_name": "reference",
+    "trial_name": "txnledger__reference",
+    "agent": "oracle",
+    "model": null,
+    "strategy": null,
+    "label": "human",
+    "steps": [
+      "core",
+      "currency",
+      "persistence"
+    ],
+    "rewards": {
+      "core": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      },
+      "currency": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      },
+      "persistence": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      }
+    }
+  },
+  "snapshot_source": "tasks/chains/txnledger/steps/persistence/solution/files",
+  "snapshot_hash": "b90b9e692bb0eb1f",
+  "quotes_earlier": true
+}

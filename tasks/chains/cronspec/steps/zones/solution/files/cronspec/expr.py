@@ -42,7 +42,9 @@ class CronExpr:
     day_restricted: bool
     weekday_restricted: bool
     text: str = field(default="", compare=False)
-    hour_restricted: bool = True
+    # Only the fold rule reads this flag. It is not part of equality: two expressions are equal when their five
+    # sets and the two day flags are equal (`parse` step), so `0 * * * *` == `0 0-23 * * *`.
+    hour_restricted: bool = field(default=True, compare=False)
 
     @classmethod
     def parse(cls, text: str) -> CronExpr:

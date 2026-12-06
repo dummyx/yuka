@@ -1,1 +1,1 @@
-{"order": ["core", "currency", "persistence"], "workdir": "/app"}
+{"order": ["core", "currency", "persistence", "audit"], "workdir": "/app"}

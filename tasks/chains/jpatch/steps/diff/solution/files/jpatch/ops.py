@@ -27,7 +27,7 @@ def validate_patch(patch) -> list[dict]:
         if not isinstance(op, dict):
             raise InvalidPatch("an operation is an object", index=index)
         kind = op.get("op")
-        if kind not in OPERATIONS:
+        if not isinstance(kind, str) or kind not in OPERATIONS:
             raise InvalidPatch(f"unknown op {kind!r}", index=index)
         for member in OPERATIONS[kind]:
             if member not in op:

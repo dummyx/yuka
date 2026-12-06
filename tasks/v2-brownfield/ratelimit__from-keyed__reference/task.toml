@@ -1,0 +1,82 @@
+schema_version = "1.4"
+multi_step_reward_strategy = "mean"
+steps = [
+    { name = "hardening" },
+]
+
+[[artifacts]]
+source = "/app"
+destination = "workspace"
+exclude = [
+    ".venv",
+    "__pycache__",
+    "*.pyc",
+    ".pytest_cache",
+    ".ruff_cache",
+    "node_modules",
+]
+
+[task]
+name = "yuka/ratelimit__from-keyed__reference"
+description = "Benchmark v2 brownfield: implement 'hardening' on 'ratelimit' starting from the frozen 'keyed' reference snapshot (earlier requests quoted)."
+keywords = [
+    "yuka",
+    "chain",
+    "python",
+    "maintainability",
+]
+
+[metadata]
+difficulty = "medium"
+category = "software-engineering"
+yuka_kind = "derived"
+yuka_language = "python"
+yuka_package = "ratelimit"
+yuka_steps = [
+    "hardening",
+]
+
+[metadata.yuka_handoff]
+chain = "ratelimit"
+boundary = 2
+predecessor_steps = [
+    "bucket",
+    "keyed",
+]
+successor_steps = [
+    "hardening",
+]
+snapshot_source = "tasks/chains/ratelimit/steps/keyed/solution/files"
+snapshot_hash = "a35bcd65e4577080"
+quotes_earlier = true
+
+[metadata.yuka_handoff.predecessor]
+job_name = "reference"
+trial_name = "ratelimit__reference"
+agent = "oracle"
+label = "human"
+steps = [
+    "bucket",
+    "keyed",
+]
+
+[metadata.yuka_handoff.predecessor.rewards.bucket]
+reward = 1.0
+step_pass = 1.0
+
+[metadata.yuka_handoff.predecessor.rewards.keyed]
+reward = 1.0
+step_pass = 1.0
+
+[agent]
+timeout_sec = 1800.0
+
+[verifier]
+timeout_sec = 300.0
+environment_mode = "shared"
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+workdir = "/app"

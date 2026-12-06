@@ -1,0 +1,42 @@
+{
+  "chain": "jpatch",
+  "boundary": 3,
+  "predecessor_steps": [
+    "apply",
+    "diff",
+    "merge"
+  ],
+  "successor_steps": [
+    "sequences"
+  ],
+  "predecessor": {
+    "job_name": "reference",
+    "trial_name": "jpatch__reference",
+    "agent": "oracle",
+    "model": null,
+    "strategy": null,
+    "label": "human",
+    "steps": [
+      "apply",
+      "diff",
+      "merge"
+    ],
+    "rewards": {
+      "apply": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      },
+      "diff": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      },
+      "merge": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      }
+    }
+  },
+  "snapshot_source": "tasks/chains/jpatch/steps/merge/solution/files",
+  "snapshot_hash": "18bfe8f6713e28da",
+  "quotes_earlier": true
+}

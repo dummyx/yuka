@@ -1,0 +1,36 @@
+{
+  "chain": "ratelimit",
+  "boundary": 2,
+  "predecessor_steps": [
+    "bucket",
+    "keyed"
+  ],
+  "successor_steps": [
+    "hardening"
+  ],
+  "predecessor": {
+    "job_name": "reference",
+    "trial_name": "ratelimit__reference",
+    "agent": "oracle",
+    "model": null,
+    "strategy": null,
+    "label": "human",
+    "steps": [
+      "bucket",
+      "keyed"
+    ],
+    "rewards": {
+      "bucket": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      },
+      "keyed": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      }
+    }
+  },
+  "snapshot_source": "tasks/chains/ratelimit/steps/keyed/solution/files",
+  "snapshot_hash": "a35bcd65e4577080",
+  "quotes_earlier": true
+}

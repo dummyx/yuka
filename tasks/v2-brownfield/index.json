@@ -1,0 +1,236 @@
+[
+  {
+    "task": "ratelimit__from-keyed__reference",
+    "path": "/Users/x17/code_repo/yuka/tasks/v2-brownfield/ratelimit__from-keyed__reference",
+    "chain": "ratelimit",
+    "boundary": 2,
+    "predecessor_steps": [
+      "bucket",
+      "keyed"
+    ],
+    "successor_steps": [
+      "hardening"
+    ],
+    "predecessor": {
+      "job_name": "reference",
+      "trial_name": "ratelimit__reference",
+      "agent": "oracle",
+      "model": null,
+      "strategy": null,
+      "label": "human",
+      "steps": [
+        "bucket",
+        "keyed"
+      ],
+      "rewards": {
+        "bucket": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        },
+        "keyed": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        }
+      }
+    },
+    "snapshot_source": "tasks/chains/ratelimit/steps/keyed/solution/files",
+    "snapshot_hash": "a35bcd65e4577080",
+    "quotes_earlier": true
+  },
+  {
+    "task": "txnledger__from-persistence__reference",
+    "path": "/Users/x17/code_repo/yuka/tasks/v2-brownfield/txnledger__from-persistence__reference",
+    "chain": "txnledger",
+    "boundary": 3,
+    "predecessor_steps": [
+      "core",
+      "currency",
+      "persistence"
+    ],
+    "successor_steps": [
+      "audit"
+    ],
+    "predecessor": {
+      "job_name": "reference",
+      "trial_name": "txnledger__reference",
+      "agent": "oracle",
+      "model": null,
+      "strategy": null,
+      "label": "human",
+      "steps": [
+        "core",
+        "currency",
+        "persistence"
+      ],
+      "rewards": {
+        "core": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        },
+        "currency": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        },
+        "persistence": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        }
+      }
+    },
+    "snapshot_source": "tasks/chains/txnledger/steps/persistence/solution/files",
+    "snapshot_hash": "b90b9e692bb0eb1f",
+    "quotes_earlier": true
+  },
+  {
+    "task": "jpatch__from-merge__reference",
+    "path": "/Users/x17/code_repo/yuka/tasks/v2-brownfield/jpatch__from-merge__reference",
+    "chain": "jpatch",
+    "boundary": 3,
+    "predecessor_steps": [
+      "apply",
+      "diff",
+      "merge"
+    ],
+    "successor_steps": [
+      "sequences"
+    ],
+    "predecessor": {
+      "job_name": "reference",
+      "trial_name": "jpatch__reference",
+      "agent": "oracle",
+      "model": null,
+      "strategy": null,
+      "label": "human",
+      "steps": [
+        "apply",
+        "diff",
+        "merge"
+      ],
+      "rewards": {
+        "apply": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        },
+        "diff": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        },
+        "merge": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        }
+      }
+    },
+    "snapshot_source": "tasks/chains/jpatch/steps/merge/solution/files",
+    "snapshot_hash": "18bfe8f6713e28da",
+    "quotes_earlier": true
+  },
+  {
+    "task": "cronspec__from-schedule__reference",
+    "path": "/Users/x17/code_repo/yuka/tasks/v2-brownfield/cronspec__from-schedule__reference",
+    "chain": "cronspec",
+    "boundary": 2,
+    "predecessor_steps": [
+      "parse",
+      "schedule"
+    ],
+    "successor_steps": [
+      "zones"
+    ],
+    "predecessor": {
+      "job_name": "reference",
+      "trial_name": "cronspec__reference",
+      "agent": "oracle",
+      "model": null,
+      "strategy": null,
+      "label": "human",
+      "steps": [
+        "parse",
+        "schedule"
+      ],
+      "rewards": {
+        "parse": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        },
+        "schedule": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        }
+      }
+    },
+    "snapshot_source": "tasks/chains/cronspec/steps/schedule/solution/files",
+    "snapshot_hash": "0612d116f1563cbb",
+    "quotes_earlier": true
+  },
+  {
+    "task": "gridcalc__from-formulas__reference",
+    "path": "/Users/x17/code_repo/yuka/tasks/v2-brownfield/gridcalc__from-formulas__reference",
+    "chain": "gridcalc",
+    "boundary": 1,
+    "predecessor_steps": [
+      "formulas"
+    ],
+    "successor_steps": [
+      "recalc"
+    ],
+    "predecessor": {
+      "job_name": "reference",
+      "trial_name": "gridcalc__reference",
+      "agent": "oracle",
+      "model": null,
+      "strategy": null,
+      "label": "human",
+      "steps": [
+        "formulas"
+      ],
+      "rewards": {
+        "formulas": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        }
+      }
+    },
+    "snapshot_source": "tasks/chains/gridcalc/steps/formulas/solution/files",
+    "snapshot_hash": "004142ea4dcf3e59",
+    "quotes_earlier": true
+  },
+  {
+    "task": "gridcalc__from-recalc__reference",
+    "path": "/Users/x17/code_repo/yuka/tasks/v2-brownfield/gridcalc__from-recalc__reference",
+    "chain": "gridcalc",
+    "boundary": 2,
+    "predecessor_steps": [
+      "formulas",
+      "recalc"
+    ],
+    "successor_steps": [
+      "restructure"
+    ],
+    "predecessor": {
+      "job_name": "reference",
+      "trial_name": "gridcalc__reference",
+      "agent": "oracle",
+      "model": null,
+      "strategy": null,
+      "label": "human",
+      "steps": [
+        "formulas",
+        "recalc"
+      ],
+      "rewards": {
+        "formulas": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        },
+        "recalc": {
+          "reward": 1.0,
+          "step_pass": 1.0
+        }
+      }
+    },
+    "snapshot_source": "tasks/chains/gridcalc/steps/recalc/solution/files",
+    "snapshot_hash": "729601b6511c5d82",
+    "quotes_earlier": true
+  }
+]

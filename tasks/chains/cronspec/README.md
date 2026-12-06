@@ -13,5 +13,11 @@ all earlier suites and writes `/logs/verifier/reward.json` (same layout as the `
 chain). The task image installs `tzdata` so `zoneinfo` works in the sandbox.
 
 Reference solutions in `steps/<step>/solution/files/` are cumulative snapshots of the package
-after that step and are what the oracle agent applies (the "human predecessor" baseline). The
+after that step and are what the oracle agent applies (the reference predecessor baseline; a model wrote these solutions, and records before 2026-11-24 call the row "human"). The
 `parse` and `schedule` snapshots deliberately carry the weekday-`7` bug that `zones` fixes.
+
+Probe suite: `scripts/probes/probe_cronspec.py` (283 checks in 39 behaviour groups), validated on seeded
+defects; record [E45](../../../docs/experiments/04-strategies-models-quoted-protocol.md#e45). It found
+one defect in the `zones` reference (the hour flag of the fold rule took
+part in equality, so `0 * * * *` and `0 0-23 * * *` stopped being equal), repaired on 2026-11-24; on that
+date the repair was on the laptop only, not yet synced to TSUBAME and prg.

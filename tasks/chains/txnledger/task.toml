@@ -4,7 +4,7 @@ artifacts = [
 ]
 
 
-# Yuka maintenance chain: three dependent feature requests on one small codebase.
+# Yuka maintenance chain: four dependent feature requests on one small codebase.
 # Every step is verified with its own hidden suite plus all earlier suites (regression).
 # No early stopping: later steps still run after a failed step so the analysis can
 # condition on predecessor quality. Workspace snapshots are collected after every step
@@ -14,7 +14,7 @@ multi_step_reward_strategy = "mean"
 
 [task]
 name = "yuka/txnledger"
-description = "Maintenance chain on a small double-entry-style ledger package: core API -> multi-currency -> persistence and bug fix."
+description = "Maintenance chain on a small double-entry-style ledger package: core API -> multi-currency -> persistence and bug fix -> voiding and closing (audit)."
 keywords = ["yuka", "chain", "python", "maintainability"]
 
 [metadata]
@@ -23,7 +23,7 @@ category = "software-engineering"
 yuka_kind = "chain"
 yuka_language = "python"
 yuka_package = "ledger"
-yuka_steps = ["core", "currency", "persistence"]
+yuka_steps = ["core", "currency", "persistence", "audit"]
 
 [agent]
 timeout_sec = 1800.0
@@ -47,3 +47,6 @@ name = "currency"
 
 [[steps]]
 name = "persistence"
+
+[[steps]]
+name = "audit"

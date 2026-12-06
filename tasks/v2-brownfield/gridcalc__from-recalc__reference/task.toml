@@ -1,0 +1,82 @@
+schema_version = "1.4"
+multi_step_reward_strategy = "mean"
+steps = [
+    { name = "restructure" },
+]
+
+[[artifacts]]
+source = "/app"
+destination = "workspace"
+exclude = [
+    ".venv",
+    "__pycache__",
+    "*.pyc",
+    ".pytest_cache",
+    ".ruff_cache",
+    "node_modules",
+]
+
+[task]
+name = "yuka/gridcalc__from-recalc__reference"
+description = "Benchmark v2 brownfield: implement 'restructure' on 'gridcalc' starting from the frozen 'recalc' reference snapshot (earlier requests quoted)."
+keywords = [
+    "yuka",
+    "chain",
+    "python",
+    "maintainability",
+]
+
+[metadata]
+difficulty = "medium"
+category = "software-engineering"
+yuka_kind = "derived"
+yuka_language = "python"
+yuka_package = "gridcalc"
+yuka_steps = [
+    "restructure",
+]
+
+[metadata.yuka_handoff]
+chain = "gridcalc"
+boundary = 2
+predecessor_steps = [
+    "formulas",
+    "recalc",
+]
+successor_steps = [
+    "restructure",
+]
+snapshot_source = "tasks/chains/gridcalc/steps/recalc/solution/files"
+snapshot_hash = "729601b6511c5d82"
+quotes_earlier = true
+
+[metadata.yuka_handoff.predecessor]
+job_name = "reference"
+trial_name = "gridcalc__reference"
+agent = "oracle"
+label = "human"
+steps = [
+    "formulas",
+    "recalc",
+]
+
+[metadata.yuka_handoff.predecessor.rewards.formulas]
+reward = 1.0
+step_pass = 1.0
+
+[metadata.yuka_handoff.predecessor.rewards.recalc]
+reward = 1.0
+step_pass = 1.0
+
+[agent]
+timeout_sec = 1800.0
+
+[verifier]
+timeout_sec = 300.0
+environment_mode = "shared"
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+workdir = "/app"

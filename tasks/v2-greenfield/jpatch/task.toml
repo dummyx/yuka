@@ -1,0 +1,50 @@
+schema_version = "1.4"
+multi_step_reward_strategy = "mean"
+steps = [
+    { name = "apply" },
+]
+
+[[artifacts]]
+source = "/app"
+destination = "workspace"
+exclude = [
+    ".venv",
+    "__pycache__",
+    "*.pyc",
+    ".pytest_cache",
+    ".ruff_cache",
+    "node_modules",
+]
+
+[task]
+name = "yuka/jpatch"
+description = "Benchmark v2 greenfield (step 1 of jpatch): apply."
+keywords = [
+    "yuka",
+    "chain",
+    "python",
+    "maintainability",
+]
+
+[metadata]
+difficulty = "medium"
+category = "software-engineering"
+yuka_kind = "chain"
+yuka_language = "python"
+yuka_package = "jpatch"
+yuka_steps = [
+    "apply",
+]
+
+[agent]
+timeout_sec = 1800.0
+
+[verifier]
+timeout_sec = 300.0
+environment_mode = "shared"
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+workdir = "/app"

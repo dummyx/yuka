@@ -1,0 +1,9 @@
+[project]
+name = "gridcalc"
+version = "0.1.0"
+description = "A small spreadsheet engine"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

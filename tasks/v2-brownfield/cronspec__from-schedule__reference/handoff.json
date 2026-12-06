@@ -1,0 +1,36 @@
+{
+  "chain": "cronspec",
+  "boundary": 2,
+  "predecessor_steps": [
+    "parse",
+    "schedule"
+  ],
+  "successor_steps": [
+    "zones"
+  ],
+  "predecessor": {
+    "job_name": "reference",
+    "trial_name": "cronspec__reference",
+    "agent": "oracle",
+    "model": null,
+    "strategy": null,
+    "label": "human",
+    "steps": [
+      "parse",
+      "schedule"
+    ],
+    "rewards": {
+      "parse": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      },
+      "schedule": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      }
+    }
+  },
+  "snapshot_source": "tasks/chains/cronspec/steps/schedule/solution/files",
+  "snapshot_hash": "0612d116f1563cbb",
+  "quotes_earlier": true
+}

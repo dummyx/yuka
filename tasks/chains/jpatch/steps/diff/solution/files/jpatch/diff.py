@@ -54,18 +54,22 @@ def _invert_one(work, op: dict) -> tuple[list[dict], object]:
     if kind == "replace":
         old = copy.deepcopy(resolve(work, tokens))
         return [{"op": "replace", "path": op["path"], "value": old}], apply_operation(work, op)
-    # add / copy / move: the target may overwrite an object member (or the root) or be '-'
+    # add / copy / move: the target may overwrite an object member (or the root), or be '-' in an array.
+    # `before` is the document the target is looked up in: for a move, the one without `from`.
+    before = copy.deepcopy(work)
+    new_work = apply_operation(work, op)  # raises what apply_patch raises
+    if kind == "move" and op["from"] != op["path"]:
+        before = apply_operation(before, {"op": "remove", "path": op["from"]})
     overwritten = _NOTHING
     if not tokens:
-        overwritten = copy.deepcopy(work)
+        overwritten = before
     else:
-        parent = resolve(work, tokens[:-1])
-        if isinstance(parent, dict) and tokens[-1] in parent:
-            overwritten = copy.deepcopy(parent[tokens[-1]])
-    new_work = apply_operation(work, op)
-    if tokens and tokens[-1] == "-":
-        parent = resolve(new_work, tokens[:-1])
-        tokens = tokens[:-1] + [str(len(parent) - 1)]
+        parent = resolve(before, tokens[:-1])
+        if isinstance(parent, dict):
+            if tokens[-1] in parent:
+                overwritten = parent[tokens[-1]]
+        elif tokens[-1] == "-":
+            tokens = tokens[:-1] + [str(len(parent))]
     target = _join(tokens)
     if kind == "move":
         undo = [{"op": "move", "from": target, "path": op["from"]}]

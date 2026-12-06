@@ -1,0 +1,36 @@
+{
+  "chain": "gridcalc",
+  "boundary": 2,
+  "predecessor_steps": [
+    "formulas",
+    "recalc"
+  ],
+  "successor_steps": [
+    "restructure"
+  ],
+  "predecessor": {
+    "job_name": "reference",
+    "trial_name": "gridcalc__reference",
+    "agent": "oracle",
+    "model": null,
+    "strategy": null,
+    "label": "human",
+    "steps": [
+      "formulas",
+      "recalc"
+    ],
+    "rewards": {
+      "formulas": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      },
+      "recalc": {
+        "reward": 1.0,
+        "step_pass": 1.0
+      }
+    }
+  },
+  "snapshot_source": "tasks/chains/gridcalc/steps/recalc/solution/files",
+  "snapshot_hash": "729601b6511c5d82",
+  "quotes_earlier": true
+}
