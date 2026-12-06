@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "zotero": {
+      "type": "stdio",
+      "command": "uvx",
+      "env": {
+        "ZOTERO_LOCAL": "true"
+      },
+      "args": [
+        "--from",
+        "zotero-mcp-server",
+        "zotero-mcp",
+        "serve"
+      ]
+    },
+    "alphaxiv": {
+      "type": "http",
+      "url": "https://api.alphaxiv.org/mcp/v1"
+    }
+  }
+}

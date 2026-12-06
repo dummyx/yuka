@@ -1,0 +1,71 @@
+lockfile_version: '1'
+apm_version: 0.37.0
+manifest_targets:
+- antigravity
+- claude
+dependencies: []
+deployments:
+- kind: uri
+  target: mcp
+  value: alphaxiv
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:38e2ee5a8ba689458e27acdf96d8e369f57160ed871c9173a856252d324be546
+- kind: uri
+  target: mcp
+  value: zotero
+  runtime: antigravity
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:c1516527d572a38e8fff9f4f20c8c01886e654a50418984ec8332559a28014b2
+- kind: uri
+  target: mcp
+  value: alphaxiv
+  runtime: claude
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:8a14aa707a22fd782c9cfc571b46c91563dc696f1b886dceff1089d0c36ffc92
+- kind: uri
+  target: mcp
+  value: zotero
+  runtime: claude
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:c70a9b83f44e46f0f6b997c3c1e0323d627793b596bface4565d9c3fa265359d
+mcp_servers:
+- alphaxiv
+- zotero
+mcp_configs:
+  alphaxiv:
+    name: alphaxiv
+    transport: http
+    registry: false
+    url: https://api.alphaxiv.org/mcp/v1
+  zotero:
+    name: zotero
+    transport: stdio
+    env:
+      ZOTERO_LOCAL: 'true'
+    args:
+    - --from
+    - zotero-mcp-server
+    - zotero-mcp
+    - serve
+    registry: false
+    command: uvx
+mcp_target_servers:
+  antigravity:
+  - alphaxiv
+  - zotero
+  claude:
+  - alphaxiv
+  - zotero

@@ -15,3 +15,5 @@ tasks/derived/
 configs/harbor/generated/
 /analysis/
 /datasets/   # Harbor Hub downloads (harbor datasets download -o datasets)
+logs/
+apm_modules/   # APM package cache (apm install); apm.yml + apm.lock.yaml are tracked

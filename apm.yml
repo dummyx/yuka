@@ -1,0 +1,41 @@
+# Agent Package Manager (APM) manifest: https://microsoft.github.io/apm/
+# `apm install` writes the MCP servers below into the harness configs listed
+# under `targets` (Claude Code: .mcp.json; Antigravity: .agents/mcp_config.json).
+# apm.lock.yaml and the generated configs are committed; apm_modules/ is not.
+name: yuka
+version: 0.1.0
+description: Benchmark ways of using coding agents (outcome, code quality, trajectory, cross-agent maintainability)
+author: dummyx
+targets:
+  - claude
+  - antigravity
+dependencies:
+  apm: []
+  mcp:
+    # Zotero reference manager (https://github.com/54yyyu/zotero-mcp), used for the
+    # related-work survey in docs/. Not in the APM registry, so declared directly.
+    # Local mode talks to the running Zotero desktop app (Zotero 7+: Settings -> Advanced ->
+    # "Allow other applications on this computer to communicate with Zotero").
+    # For the web API instead, drop ZOTERO_LOCAL and set ZOTERO_API_KEY / ZOTERO_LIBRARY_ID.
+    - name: zotero
+      registry: false
+      transport: stdio
+      command: uvx
+      args:
+        - --from
+        - zotero-mcp-server
+        - zotero-mcp
+        - serve
+      env:
+        ZOTERO_LOCAL: "true"
+    # alphaXiv (https://www.alphaxiv.org/docs/mcp): paper search, paper content and PDF
+    # questions, for the related-work survey. Not in the APM registry, so declared directly.
+    # No API key: both harnesses sign in through alphaXiv's OAuth in the browser on first
+    # use (alphaXiv supports dynamic client registration), so no secret is in any file or
+    # environment. Needs APM >= 0.37 (`serverUrl` for Antigravity).
+    - name: alphaxiv
+      registry: false
+      transport: http
+      url: https://api.alphaxiv.org/mcp/v1
+includes: auto
+scripts: {}
