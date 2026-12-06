@@ -1,0 +1,1014 @@
+{
+ "ratelimit/bucket/m062": {
+  "reading": "equivalent",
+  "why": "time_until: `missing < 0` instead of `<= 0`; at missing == 0 the other branch returns 0 / rate = 0.0"
+ },
+ "ratelimit/hardening/m066": {
+  "reading": "equivalent",
+  "why": "time_until: `missing < 0` instead of `<= 0`; at missing == 0 the other branch returns 0 / rate = 0.0"
+ },
+ "ratelimit/hardening/m083": {
+  "reading": "open",
+  "why": "RateLimited without super().__init__: str(exc) is then the args tuple, which still shows key and retry_after ('a message mentioning both')"
+ },
+ "ratelimit/hardening/m091": {
+  "reading": "arguable",
+  "why": "set_policy / reset no longer validate the key; 'Keys must be non-empty str' stands in the allow/time_until bullet"
+ },
+ "ratelimit/hardening/m099": {
+  "reading": "arguable",
+  "why": "set_policy / reset no longer validate the key; 'Keys must be non-empty str' stands in the allow/time_until bullet"
+ },
+ "ratelimit/hardening/m213": {
+  "reading": "equivalent",
+  "why": "window time_until: max(-1.0, x) instead of max(0.0, x); x > 0 always, expired events are pruned first"
+ },
+ "ratelimit/keyed/m066": {
+  "reading": "equivalent",
+  "why": "time_until: `missing < 0` instead of `<= 0`; at missing == 0 the other branch returns 0 / rate = 0.0"
+ },
+ "ratelimit/keyed/m083": {
+  "reading": "arguable",
+  "why": "set_policy / reset no longer validate the key; 'Keys must be non-empty str' stands in the allow/time_until bullet"
+ },
+ "ratelimit/keyed/m090": {
+  "reading": "arguable",
+  "why": "set_policy / reset no longer validate the key; 'Keys must be non-empty str' stands in the allow/time_until bullet"
+ },
+ "ratelimit/keyed/m173": {
+  "reading": "equivalent",
+  "why": "window time_until: max(-1.0, x) instead of max(0.0, x); x > 0 always, expired events are pruned first"
+ },
+ "txnledger/core/m002": {
+  "reading": "equivalent",
+  "why": "to_amount without the bool check: Decimal('True') is unparsable and raises ValueError anyway"
+ },
+ "txnledger/core/m050": {
+  "reading": "open",
+  "why": "Transaction no longer frozen; the instruction does not say it is immutable"
+ },
+ "txnledger/currency/m002": {
+  "reading": "equivalent",
+  "why": "to_amount without the bool check: Decimal('True') is unparsable and raises ValueError anyway"
+ },
+ "txnledger/currency/m021": {
+  "reading": "arguable",
+  "why": "open_account no longer validates the name; the rule on account names is stated for record"
+ },
+ "txnledger/currency/m040": {
+  "reading": "arguable",
+  "why": "rate() no longer validates the codes (lower case gives UnknownRate or 1); the rule on codes is a general sentence under item 2"
+ },
+ "txnledger/currency/m041": {
+  "reading": "arguable",
+  "why": "rate() no longer validates the codes (lower case gives UnknownRate or 1); the rule on codes is a general sentence under item 2"
+ },
+ "txnledger/currency/m048": {
+  "reading": "arguable",
+  "why": "transfer no longer validates src / dst first; an invalid name now fails later, with another error when the balance is short"
+ },
+ "txnledger/currency/m049": {
+  "reading": "arguable",
+  "why": "transfer no longer validates src / dst first; an invalid name now fails later, with another error when the balance is short"
+ },
+ "txnledger/currency/m051": {
+  "reading": "arguable",
+  "why": "transfer without its own overdraft check: record still raises InsufficientFunds and records nothing, but dst has been opened"
+ },
+ "txnledger/currency/m052": {
+  "reading": "equivalent",
+  "why": "transfer always calls open_account(dst, its currency): a no-op for a known account"
+ },
+ "txnledger/currency/m125": {
+  "reading": "open",
+  "why": "Transaction no longer frozen; the instruction does not say it is immutable"
+ },
+ "txnledger/persistence/m004": {
+  "reading": "equivalent",
+  "why": "to_amount without the bool check: Decimal('True') is unparsable and raises ValueError anyway"
+ },
+ "txnledger/persistence/m023": {
+  "reading": "arguable",
+  "why": "open_account no longer validates the name; the rule on account names is stated for record"
+ },
+ "txnledger/persistence/m048": {
+  "reading": "arguable",
+  "why": "rate() no longer validates the codes (lower case gives UnknownRate or 1); the rule on codes is a general sentence under item 2"
+ },
+ "txnledger/persistence/m049": {
+  "reading": "arguable",
+  "why": "rate() no longer validates the codes (lower case gives UnknownRate or 1); the rule on codes is a general sentence under item 2"
+ },
+ "txnledger/persistence/m056": {
+  "reading": "arguable",
+  "why": "transfer no longer validates src / dst first; an invalid name now fails later, with another error when the balance is short"
+ },
+ "txnledger/persistence/m057": {
+  "reading": "arguable",
+  "why": "transfer no longer validates src / dst first; an invalid name now fails later, with another error when the balance is short"
+ },
+ "txnledger/persistence/m059": {
+  "reading": "arguable",
+  "why": "transfer without its own overdraft check: record still raises InsufficientFunds and records nothing, but dst has been opened"
+ },
+ "txnledger/persistence/m060": {
+  "reading": "equivalent",
+  "why": "transfer always calls open_account(dst, its currency): a no-op for a known account"
+ },
+ "txnledger/persistence/m114": {
+  "reading": "equivalent",
+  "why": "load without the isinstance(accounts, dict) check: a non-dict has no .items(), AttributeError is caught and becomes LedgerFormatError"
+ },
+ "txnledger/persistence/m143": {
+  "reading": "open",
+  "why": "load accepts a well-typed file with an invalid value (unknown kind, next_id below 1); the instruction lists ill-typed fields, not invalid values"
+ },
+ "txnledger/persistence/m144": {
+  "reading": "open",
+  "why": "load differs only for a file whose transactions name an account missing from 'accounts' or with another currency; such a file is not described"
+ },
+ "txnledger/persistence/m145": {
+  "reading": "open",
+  "why": "load differs only for a file whose transactions name an account missing from 'accounts' or with another currency; such a file is not described"
+ },
+ "txnledger/persistence/m150": {
+  "reading": "open",
+  "why": "load accepts a well-typed file with an invalid value (unknown kind, next_id below 1); the instruction lists ill-typed fields, not invalid values"
+ },
+ "txnledger/persistence/m166": {
+  "reading": "open",
+  "why": "load differs only for a file whose transactions name an account missing from 'accounts' or with another currency; such a file is not described"
+ },
+ "txnledger/persistence/m167": {
+  "reading": "open",
+  "why": "load differs only for a file whose transactions name an account missing from 'accounts' or with another currency; such a file is not described"
+ },
+ "txnledger/persistence/m173": {
+  "reading": "equivalent",
+  "why": "save: indent and key order of the JSON text are free"
+ },
+ "txnledger/persistence/m174": {
+  "reading": "equivalent",
+  "why": "save: indent and key order of the JSON text are free"
+ },
+ "txnledger/persistence/m175": {
+  "reading": "equivalent",
+  "why": "save: indent and key order of the JSON text are free"
+ },
+ "txnledger/persistence/m177": {
+  "reading": "open",
+  "why": "load accepts a well-typed file with an invalid value (unknown kind, next_id below 1); the instruction lists ill-typed fields, not invalid values"
+ },
+ "txnledger/persistence/m178": {
+  "reading": "open",
+  "why": "Transaction no longer frozen; the instruction does not say it is immutable"
+ },
+ "gridcalc/formulas/m091": {
+  "reading": "equivalent",
+  "why": "IF: a range argument evaluates to #VALUE! anyway (evaluate() returns it for a Range node)"
+ },
+ "gridcalc/recalc/m091": {
+  "reading": "equivalent",
+  "why": "IF: a range argument evaluates to #VALUE! anyway (evaluate() returns it for a Range node)"
+ },
+ "gridcalc/restructure/m093": {
+  "reading": "equivalent",
+  "why": "IF: a range argument evaluates to #VALUE! anyway (evaluate() returns it for a Range node)"
+ },
+ "gridcalc/formulas/m012": {
+  "reading": "equivalent",
+  "why": "_number: an error falls through the later tests and is returned unchanged"
+ },
+ "gridcalc/recalc/m012": {
+  "reading": "equivalent",
+  "why": "_number: an error falls through the later tests and is returned unchanged"
+ },
+ "gridcalc/restructure/m014": {
+  "reading": "equivalent",
+  "why": "_number: an error falls through the later tests and is returned unchanged"
+ },
+ "gridcalc/formulas/m009": {
+  "reading": "equivalent",
+  "why": "evaluate: only Call nodes reach the last branch"
+ },
+ "gridcalc/recalc/m009": {
+  "reading": "equivalent",
+  "why": "evaluate: only Call nodes reach the last branch"
+ },
+ "gridcalc/restructure/m011": {
+  "reading": "equivalent",
+  "why": "evaluate: only Call nodes reach the last branch"
+ },
+ "gridcalc/formulas/m113": {
+  "reading": "equivalent",
+  "why": "two empty cells are compared as the same number, whichever it is"
+ },
+ "gridcalc/recalc/m113": {
+  "reading": "equivalent",
+  "why": "two empty cells are compared as the same number, whichever it is"
+ },
+ "gridcalc/restructure/m115": {
+  "reading": "equivalent",
+  "why": "two empty cells are compared as the same number, whichever it is"
+ },
+ "gridcalc/formulas/m112": {
+  "reading": "equivalent",
+  "why": "two empty cells are compared as the same number, whichever it is"
+ },
+ "gridcalc/recalc/m112": {
+  "reading": "equivalent",
+  "why": "two empty cells are compared as the same number, whichever it is"
+ },
+ "gridcalc/restructure/m114": {
+  "reading": "equivalent",
+  "why": "two empty cells are compared as the same number, whichever it is"
+ },
+ "gridcalc/formulas/m263": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/recalc/m263": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/restructure/m269": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/formulas/m241": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/recalc/m241": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/restructure/m246": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/formulas/m258": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/recalc/m258": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/restructure/m264": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/formulas/m254": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/recalc/m254": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/restructure/m260": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a non-name token before ':' is rejected by ref(); a text token keeps its quotes)"
+ },
+ "gridcalc/formulas/m217": {
+  "reading": "equivalent",
+  "why": "walk() is not used before `recalc`"
+ },
+ "gridcalc/formulas/m268": {
+  "reading": "equivalent",
+  "why": "walk() is not used before `recalc`"
+ },
+ "gridcalc/formulas/m216": {
+  "reading": "equivalent",
+  "why": "walk() is not used before `recalc`"
+ },
+ "gridcalc/formulas/m267": {
+  "reading": "equivalent",
+  "why": "walk() is not used before `recalc`"
+ },
+ "gridcalc/formulas/m185": {
+  "reading": "equivalent",
+  "why": "walk() is not used before `recalc`"
+ },
+ "gridcalc/formulas/m186": {
+  "reading": "equivalent",
+  "why": "walk() is not used before `recalc`"
+ },
+ "gridcalc/formulas/m218": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/formulas/m219": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/formulas/m220": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/formulas/m221": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/formulas/m222": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/formulas/m223": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/formulas/m224": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/formulas/m225": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/formulas/m226": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/recalc/m218": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/recalc/m219": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/recalc/m220": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/recalc/m221": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/recalc/m222": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/recalc/m223": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/recalc/m224": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/recalc/m225": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/recalc/m226": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m222": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m223": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m224": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m225": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m226": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m227": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m228": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m229": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m230": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m231": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/restructure/m410": {
+  "reading": "equivalent",
+  "why": "frozen=True of a dataclass: nothing assigns to the nodes"
+ },
+ "gridcalc/formulas/m303": {
+  "reading": "equivalent",
+  "why": "MAX_ROW and MAX_COL are not used before `restructure`"
+ },
+ "gridcalc/recalc/m303": {
+  "reading": "equivalent",
+  "why": "MAX_ROW and MAX_COL are not used before `restructure`"
+ },
+ "gridcalc/formulas/m304": {
+  "reading": "equivalent",
+  "why": "MAX_ROW and MAX_COL are not used before `restructure`"
+ },
+ "gridcalc/recalc/m304": {
+  "reading": "equivalent",
+  "why": "MAX_ROW and MAX_COL are not used before `restructure`"
+ },
+ "gridcalc/formulas/m302": {
+  "reading": "equivalent",
+  "why": "MAX_ROW and MAX_COL are not used before `restructure`"
+ },
+ "gridcalc/recalc/m302": {
+  "reading": "equivalent",
+  "why": "MAX_ROW and MAX_COL are not used before `restructure`"
+ },
+ "gridcalc/formulas/m301": {
+  "reading": "equivalent",
+  "why": "MAX_ROW and MAX_COL are not used before `restructure`"
+ },
+ "gridcalc/recalc/m301": {
+  "reading": "equivalent",
+  "why": "MAX_ROW and MAX_COL are not used before `restructure`"
+ },
+ "gridcalc/restructure/m471": {
+  "reading": "equivalent",
+  "why": "span(): both arms give the same row at the boundary"
+ },
+ "gridcalc/restructure/m454": {
+  "reading": "equivalent",
+  "why": "span(): both arms give the same row at the boundary"
+ },
+ "gridcalc/recalc/m405": {
+  "reading": "equivalent",
+  "why": "a cell with a changed precedent is always in `affected`"
+ },
+ "gridcalc/restructure/m616": {
+  "reading": "equivalent",
+  "why": "a cell with a changed precedent is always in `affected`"
+ },
+ "gridcalc/recalc/m401": {
+  "reading": "equivalent",
+  "why": "a stored None reads like a missing value"
+ },
+ "gridcalc/restructure/m612": {
+  "reading": "equivalent",
+  "why": "a stored None reads like a missing value"
+ },
+ "gridcalc/restructure/m577": {
+  "reading": "equivalent",
+  "why": "a stored None reads like a missing value"
+ },
+ "gridcalc/restructure/m605": {
+  "reading": "equivalent",
+  "why": "rewrite() of a cell without a formula returns the text unchanged"
+ },
+ "gridcalc/formulas/m355": {
+  "reading": "equivalent",
+  "why": "a None entry in _formulas reads like a missing one"
+ },
+ "gridcalc/restructure/m403": {
+  "reading": "open",
+  "why": "a range pushed wholly beyond the grid: the instruction speaks of single-cell references only"
+ },
+ "gridcalc/restructure/m523": {
+  "reading": "open",
+  "why": "True as a row number or count: bool is an int in Python, the instruction says 'an int'"
+ },
+ "gridcalc/restructure/m519": {
+  "reading": "open",
+  "why": "True as a row number or count: bool is an int in Python, the instruction says 'an int'"
+ },
+ "gridcalc/restructure/m608": {
+  "reading": "open",
+  "why": "the four edit methods 'may add any amount to evaluations'"
+ },
+ "gridcalc/restructure/m607": {
+  "reading": "open",
+  "why": "the four edit methods 'may add any amount to evaluations'"
+ },
+ "gridcalc/restructure/m576": {
+  "reading": "open",
+  "why": "the four edit methods 'may add any amount to evaluations'"
+ },
+ "gridcalc/formulas/m383": {
+  "reading": "arguable",
+  "why": "CellError == <something that is no error> raises instead of giving False; values.py is given as complete and the instructions only say when two errors are equal"
+ },
+ "gridcalc/recalc/m451": {
+  "reading": "arguable",
+  "why": "CellError == <something that is no error> raises instead of giving False; values.py is given as complete and the instructions only say when two errors are equal"
+ },
+ "gridcalc/restructure/m677": {
+  "reading": "arguable",
+  "why": "CellError == <something that is no error> raises instead of giving False; values.py is given as complete and the instructions only say when two errors are equal"
+ },
+ "gridcalc/formulas/m264": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a text token keeps its quotes, so only an operator token can be ':')"
+ },
+ "gridcalc/recalc/m264": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a text token keeps its quotes, so only an operator token can be ':')"
+ },
+ "gridcalc/restructure/m270": {
+  "reading": "equivalent",
+  "why": "parser: the dropped clause is implied (a text token keeps its quotes, so only an operator token can be ':')"
+ },
+ "jpatch/apply/m010": {
+  "reading": "equivalent",
+  "why": "json_equal: without the type test the last line compares with ==, which is False for JSON values of different types that reach it"
+ },
+ "jpatch/apply/m014": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/apply/m015": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/apply/m016": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/apply/m040": {
+  "reading": "equivalent",
+  "why": "json_equal: zip(strict=False) after the lengths were compared"
+ },
+ "jpatch/apply/m041": {
+  "reading": "open",
+  "why": "PatchError no longer passes its message to Exception; the instruction says nothing about messages"
+ },
+ "jpatch/apply/m115": {
+  "reading": "equivalent",
+  "why": "apply_patch: the errors of one operation never carry an index of their own"
+ },
+ "jpatch/apply/m186": {
+  "reading": "open",
+  "why": "array index: Unicode digits accepted; the instruction speaks of decimal indices and gives ASCII examples only"
+ },
+ "jpatch/diff/m010": {
+  "reading": "equivalent",
+  "why": "json_equal: without the type test the last line compares with ==, which is False for JSON values of different types that reach it"
+ },
+ "jpatch/diff/m014": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/diff/m015": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/diff/m016": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/diff/m040": {
+  "reading": "equivalent",
+  "why": "json_equal: zip(strict=False) after the lengths were compared"
+ },
+ "jpatch/diff/m069": {
+  "reading": "open",
+  "why": "invert_patch: only the inverse of a move with from == path changes, which the instruction does not fix"
+ },
+ "jpatch/diff/m106": {
+  "reading": "equivalent",
+  "why": "invert_patch: the errors of one operation never carry an index of their own"
+ },
+ "jpatch/diff/m131": {
+  "reading": "open",
+  "why": "PatchError no longer passes its message to Exception; the instruction says nothing about messages"
+ },
+ "jpatch/diff/m205": {
+  "reading": "equivalent",
+  "why": "apply_patch: the errors of one operation never carry an index of their own"
+ },
+ "jpatch/diff/m276": {
+  "reading": "open",
+  "why": "array index: Unicode digits accepted; the instruction speaks of decimal indices and gives ASCII examples only"
+ },
+ "jpatch/merge/m010": {
+  "reading": "equivalent",
+  "why": "json_equal: without the type test the last line compares with ==, which is False for JSON values of different types that reach it"
+ },
+ "jpatch/merge/m014": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/merge/m015": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/merge/m016": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/merge/m040": {
+  "reading": "equivalent",
+  "why": "json_equal: zip(strict=False) after the lengths were compared"
+ },
+ "jpatch/merge/m069": {
+  "reading": "open",
+  "why": "invert_patch: only the inverse of a move with from == path changes, which the instruction does not fix"
+ },
+ "jpatch/merge/m105": {
+  "reading": "equivalent",
+  "why": "invert_patch: the errors of one operation never carry an index of their own"
+ },
+ "jpatch/merge/m135": {
+  "reading": "open",
+  "why": "PatchError no longer passes its message to Exception; the instruction says nothing about messages"
+ },
+ "jpatch/merge/m137": {
+  "reading": "equivalent",
+  "why": "_same: json_equal gives the same answers when one side is MISSING (False against a value, True for MISSING twice)"
+ },
+ "jpatch/merge/m147": {
+  "reading": "equivalent",
+  "why": "_same: json_equal gives the same answers when one side is MISSING (False against a value, True for MISSING twice)"
+ },
+ "jpatch/merge/m148": {
+  "reading": "equivalent",
+  "why": "_same: json_equal gives the same answers when one side is MISSING (False against a value, True for MISSING twice)"
+ },
+ "jpatch/merge/m149": {
+  "reading": "equivalent",
+  "why": "_same: json_equal gives the same answers when one side is MISSING (False against a value, True for MISSING twice)"
+ },
+ "jpatch/merge/m236": {
+  "reading": "equivalent",
+  "why": "apply_patch: the errors of one operation never carry an index of their own"
+ },
+ "jpatch/merge/m307": {
+  "reading": "open",
+  "why": "array index: Unicode digits accepted; the instruction speaks of decimal indices and gives ASCII examples only"
+ },
+ "jpatch/sequences/m010": {
+  "reading": "equivalent",
+  "why": "json_equal: without the type test the last line compares with ==, which is False for JSON values of different types that reach it"
+ },
+ "jpatch/sequences/m014": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/sequences/m015": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/sequences/m016": {
+  "reading": "equivalent",
+  "why": "json_equal: a number against a non-number is then compared with ==, which is False; bools are handled before"
+ },
+ "jpatch/sequences/m040": {
+  "reading": "equivalent",
+  "why": "json_equal: zip(strict=False) after the lengths were compared"
+ },
+ "jpatch/sequences/m075": {
+  "reading": "open",
+  "why": "invert_patch: only the inverse of a move with from == path changes, which the instruction does not fix"
+ },
+ "jpatch/sequences/m124": {
+  "reading": "equivalent",
+  "why": "invert_patch: the errors of one operation never carry an index of their own"
+ },
+ "jpatch/sequences/m171": {
+  "reading": "open",
+  "why": "PatchError no longer passes its message to Exception; the instruction says nothing about messages"
+ },
+ "jpatch/sequences/m173": {
+  "reading": "equivalent",
+  "why": "_same: json_equal gives the same answers when one side is MISSING (False against a value, True for MISSING twice)"
+ },
+ "jpatch/sequences/m197": {
+  "reading": "equivalent",
+  "why": "_same: json_equal gives the same answers when one side is MISSING (False against a value, True for MISSING twice)"
+ },
+ "jpatch/sequences/m198": {
+  "reading": "equivalent",
+  "why": "_same: json_equal gives the same answers when one side is MISSING (False against a value, True for MISSING twice)"
+ },
+ "jpatch/sequences/m199": {
+  "reading": "equivalent",
+  "why": "_same: json_equal gives the same answers when one side is MISSING (False against a value, True for MISSING twice)"
+ },
+ "jpatch/sequences/m316": {
+  "reading": "equivalent",
+  "why": "apply_patch: the errors of one operation never carry an index of their own"
+ },
+ "jpatch/sequences/m387": {
+  "reading": "open",
+  "why": "array index: Unicode digits accepted; the instruction speaks of decimal indices and gives ASCII examples only"
+ },
+ "jpatch/sequences/m436": {
+  "reading": "open",
+  "why": "lcs_pairs: another longest common subsequence where several exist; the instruction allows any"
+ },
+ "jpatch/sequences/m442": {
+  "reading": "equivalent",
+  "why": "lcs_pairs: the table starts at 1, every length is shifted alike"
+ },
+ "jpatch/sequences/m443": {
+  "reading": "equivalent",
+  "why": "lcs_pairs: the table starts at -1, every length is shifted alike"
+ },
+ "jpatch/sequences/m444": {
+  "reading": "equivalent",
+  "why": "lcs_pairs: a table one row or column larger"
+ },
+ "jpatch/sequences/m466": {
+  "reading": "equivalent",
+  "why": "lcs_pairs: a table one row or column larger"
+ },
+ "jpatch/sequences/m470": {
+  "reading": "equivalent",
+  "why": "lcs_pairs: a match counts 2, every length is doubled alike (the other two sites of this line fail the hidden suite)"
+ },
+ "jpatch/sequences/m481": {
+  "reading": "equivalent",
+  "why": "lcs_pairs: `length[i+1][j] >= length[i][j]` holds exactly when dropping a[i] loses nothing, the same choice as before"
+ },
+ "cronspec/parse/m010": {
+  "reading": "equivalent",
+  "why": "parse: an empty text splits into one field, which is not five either"
+ },
+ "cronspec/parse/m043": {
+  "reading": "equivalent",
+  "why": "parse: zip(strict=False) after the number of fields was checked"
+ },
+ "cronspec/parse/m057": {
+  "reading": "equivalent",
+  "why": "parse_field: an empty field is one empty list item, refused two lines later"
+ },
+ "cronspec/parse/m070": {
+  "reading": "equivalent",
+  "why": "parse_field: an empty item reaches parse_value, which refuses it"
+ },
+ "cronspec/schedule/m001": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/schedule/m002": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/schedule/m016": {
+  "reading": "equivalent",
+  "why": "between: with start >= end the loop that follows adds nothing either"
+ },
+ "cronspec/schedule/m022": {
+  "reading": "equivalent",
+  "why": "parse: an empty text splits into one field, which is not five either"
+ },
+ "cronspec/schedule/m052": {
+  "reading": "equivalent",
+  "why": "between: with start >= end the loop that follows adds nothing either"
+ },
+ "cronspec/schedule/m066": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/schedule/m068": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/schedule/m088": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/schedule/m089": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/schedule/m091": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/schedule/m092": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/schedule/m114": {
+  "reading": "equivalent",
+  "why": "parse: zip(strict=False) after the number of fields was checked"
+ },
+ "cronspec/schedule/m126": {
+  "reading": "equivalent",
+  "why": "_search reads only the date, hour and minute of its start and builds the result from them"
+ },
+ "cronspec/schedule/m128": {
+  "reading": "equivalent",
+  "why": "_search reads only the date, hour and minute of its start and builds the result from them"
+ },
+ "cronspec/schedule/m152": {
+  "reading": "equivalent",
+  "why": "parse_field: an empty field is one empty list item, refused two lines later"
+ },
+ "cronspec/schedule/m165": {
+  "reading": "equivalent",
+  "why": "parse_field: an empty item reaches parse_value, which refuses it"
+ },
+ "cronspec/zones/m001": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/zones/m002": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/zones/m012": {
+  "reading": "equivalent",
+  "why": "_instants: with equal offsets the code below returns the same instant, once or twice, and the caller takes the earliest"
+ },
+ "cronspec/zones/m028": {
+  "reading": "equivalent",
+  "why": "between: with start >= end the loop that follows adds nothing either"
+ },
+ "cronspec/zones/m033": {
+  "reading": "equivalent",
+  "why": "a longer look-back finds the same firings"
+ },
+ "cronspec/zones/m036": {
+  "reading": "equivalent",
+  "why": "parse: an empty text splits into one field, which is not five either"
+ },
+ "cronspec/zones/m060": {
+  "reading": "equivalent",
+  "why": "_instants: reached only when the two offsets differ"
+ },
+ "cronspec/zones/m071": {
+  "reading": "equivalent",
+  "why": "_anchor: a naive moment without tz then gets tzinfo=None again and is returned with zone None"
+ },
+ "cronspec/zones/m083": {
+  "reading": "equivalent",
+  "why": "between: with start >= end the loop that follows adds nothing either"
+ },
+ "cronspec/zones/m087": {
+  "reading": "open",
+  "why": "the default of the hour flag matters only for a CronExpr built without parse, which the instruction does not describe"
+ },
+ "cronspec/zones/m099": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/zones/m101": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/zones/m131": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/zones/m132": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/zones/m134": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/zones/m135": {
+  "reading": "equivalent",
+  "why": "_search: the search still covers the eight years the instruction names (2096-02-29 to 2104-02-29 lies within the start year and the eight after it, and the same backwards); a longer span only delays UnreachableSchedule"
+ },
+ "cronspec/zones/m171": {
+  "reading": "equivalent",
+  "why": "parse: zip(strict=False) after the number of fields was checked"
+ },
+ "cronspec/zones/m185": {
+  "reading": "equivalent",
+  "why": "_search reads only the date, hour and minute of its start and builds the result from them"
+ },
+ "cronspec/zones/m187": {
+  "reading": "equivalent",
+  "why": "_search reads only the date, hour and minute of its start and builds the result from them"
+ },
+ "cronspec/zones/m190": {
+  "reading": "equivalent",
+  "why": "_next_in_zone: replacing the best instant by an equal one"
+ },
+ "cronspec/zones/m218": {
+  "reading": "equivalent",
+  "why": "parse_field: an empty field is one empty list item, refused two lines later"
+ },
+ "cronspec/zones/m233": {
+  "reading": "equivalent",
+  "why": "parse_field: an empty item reaches parse_value, which refuses it"
+ },
+ "txnledger/audit/m004": {
+  "reading": "equivalent",
+  "why": "to_amount without the bool check: Decimal('True') is unparsable and raises ValueError anyway"
+ },
+ "txnledger/audit/m031": {
+  "reading": "arguable",
+  "why": "open_account no longer validates the name; the rule on account names is stated for record"
+ },
+ "txnledger/audit/m068": {
+  "reading": "arguable",
+  "why": "rate() no longer validates the codes (lower case gives UnknownRate or 1); the rule on codes is a general sentence under item 2"
+ },
+ "txnledger/audit/m069": {
+  "reading": "arguable",
+  "why": "rate() no longer validates the codes (lower case gives UnknownRate or 1); the rule on codes is a general sentence under item 2"
+ },
+ "txnledger/audit/m076": {
+  "reading": "arguable",
+  "why": "transfer no longer validates src / dst first; an invalid name now fails later, with another error when the balance is short"
+ },
+ "txnledger/audit/m077": {
+  "reading": "arguable",
+  "why": "transfer no longer validates src / dst first; an invalid name now fails later, with another error when the balance is short"
+ },
+ "txnledger/audit/m081": {
+  "reading": "equivalent",
+  "why": "transfer always calls open_account(dst, its currency): a no-op for a known account"
+ },
+ "txnledger/audit/m086": {
+  "reading": "equivalent",
+  "why": "void: the lookup on the next line raises the same KeyError"
+ },
+ "txnledger/audit/m162": {
+  "reading": "equivalent",
+  "why": "load without the isinstance(accounts, dict) check: a non-dict has no .items(), AttributeError is caught and becomes LedgerFormatError"
+ },
+ "txnledger/audit/m201": {
+  "reading": "open",
+  "why": "void: the running balance of the pre-check is read again only when both entries of a transfer are on one account, a transfer to oneself, which the instructions leave open"
+ },
+ "txnledger/audit/m202": {
+  "reading": "open",
+  "why": "void: the running balance of the pre-check is read again only when both entries of a transfer are on one account, a transfer to oneself, which the instructions leave open"
+ },
+ "txnledger/audit/m207": {
+  "reading": "open",
+  "why": "load accepts a well-typed file with an invalid value (unknown kind, next_id below 1); the instruction lists ill-typed fields, not invalid values"
+ },
+ "txnledger/audit/m208": {
+  "reading": "open",
+  "why": "load differs only for a file whose transactions name an account missing from 'accounts' or with another currency; such a file is not described"
+ },
+ "txnledger/audit/m209": {
+  "reading": "open",
+  "why": "load differs only for a file whose transactions name an account missing from 'accounts' or with another currency; such a file is not described"
+ },
+ "txnledger/audit/m214": {
+  "reading": "open",
+  "why": "load accepts a well-typed file with an invalid value (unknown kind, next_id below 1); the instruction lists ill-typed fields, not invalid values"
+ },
+ "txnledger/audit/m246": {
+  "reading": "open",
+  "why": "void: the running balance of the pre-check is read again only when both entries of a transfer are on one account, a transfer to oneself, which the instructions leave open"
+ },
+ "txnledger/audit/m247": {
+  "reading": "open",
+  "why": "void: the running balance of the pre-check is read again only when both entries of a transfer are on one account, a transfer to oneself, which the instructions leave open"
+ },
+ "txnledger/audit/m248": {
+  "reading": "open",
+  "why": "void: the running balance of the pre-check is read again only when both entries of a transfer are on one account, a transfer to oneself, which the instructions leave open"
+ },
+ "txnledger/audit/m254": {
+  "reading": "open",
+  "why": "load differs only for a file whose transactions name an account missing from 'accounts' or with another currency; such a file is not described"
+ },
+ "txnledger/audit/m255": {
+  "reading": "open",
+  "why": "load differs only for a file whose transactions name an account missing from 'accounts' or with another currency; such a file is not described"
+ },
+ "txnledger/audit/m275": {
+  "reading": "equivalent",
+  "why": "save: indent and key order of the JSON text are free"
+ },
+ "txnledger/audit/m276": {
+  "reading": "equivalent",
+  "why": "save: indent and key order of the JSON text are free"
+ },
+ "txnledger/audit/m277": {
+  "reading": "equivalent",
+  "why": "save: indent and key order of the JSON text are free"
+ },
+ "txnledger/audit/m279": {
+  "reading": "open",
+  "why": "load accepts a well-typed file with an invalid value (unknown kind, next_id below 1); the instruction lists ill-typed fields, not invalid values"
+ },
+ "txnledger/audit/m287": {
+  "reading": "equivalent",
+  "why": "load: a name that is not a str is no account of the file either (or cannot be looked up, which is caught)"
+ },
+ "txnledger/audit/m293": {
+  "reading": "open",
+  "why": "Transaction no longer frozen; the instruction does not say it is immutable"
+ }
+}
