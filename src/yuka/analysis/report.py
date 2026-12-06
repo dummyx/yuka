@@ -91,6 +91,41 @@ def maintainability_report(m: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+BUDGET_EXITS = {"LimitsExceeded", "StepTokenBudgetExceeded", "MaxTurnsReached"}
+ENDINGS = ["finished", "budget", "gave up", "clock", "error"]
+
+
+def step_ending(row: dict[str, Any]) -> str:
+    """What ended the agent's work on a step. ``clock``: Harbor's agent timeout, so the outcome moves with the
+    server's load; ``budget``: the agent's own token or call limit (mini-swe-agent ``LimitsExceeded``, Terminus-2
+    ``StepTokenBudgetExceeded`` / ``MaxTurnsReached``); ``gave up``: any other exit status the agent reported
+    (format-error strikes, length retries, context overflow); ``error``: an exception without one."""
+    exc, status = row.get("exception") or "", row.get("agent_exit") or ""
+    if status == "AgentTimeout" or "AgentTimeoutError" in exc:
+        return "clock"
+    if status in BUDGET_EXITS:
+        return "budget"
+    if status and status != "Submitted":
+        return "gave up"
+    return "error" if exc else "finished"
+
+
+def step_endings_summary(step_rows: list[dict[str, Any]]) -> str:
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for r in step_rows:
+        groups[(r["agent_label"], r["model_label"], r["strategy"] or "-", r["kind"])].append(r)
+    rows = []
+    for key, rs in sorted(groups.items()):
+        cells = []
+        for ending in ENDINGS:
+            hit = [r for r in rs if (r.get("ending") or step_ending(r)) == ending]
+            cells.append(f"{len(hit)} ({sum(1 for r in hit if (r.get('reward') or 0) >= 1.0)} passed)" if hit else "-")
+        tokens = [r.get("output_tokens") for r in rs if r.get("output_tokens")]
+        biggest = [r.get("traj_max_completion_tokens_per_call") for r in rs if r.get("traj_max_completion_tokens_per_call")]
+        rows.append([*key, len(rs), *cells, max(tokens) if tokens else None, max(biggest) if biggest else None])
+    return table(["agent", "model", "strategy", "kind", "n steps", *ENDINGS, "max output tokens in a step", "largest reply (tokens)"], rows)
+
+
 def near_miss_summary(step_rows: list[dict[str, Any]]) -> str:
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for r in step_rows:
@@ -99,13 +134,16 @@ def near_miss_summary(step_rows: list[dict[str, Any]]) -> str:
     for key, rs in sorted(groups.items()):
         full = sum(1 for r in rs if (r.get("reward") or 0) >= 1.0)
         new_ok = sum(1 for r in rs if (r.get("step_pass") or 0) >= 1.0)
-        gave_up = Counter(r["agent_exit"] for r in rs if r.get("agent_exit") and r["agent_exit"] != "Submitted")
+        gave_up = Counter(r["agent_exit"] for r in rs if r.get("agent_exit") and r["agent_exit"] not in ("Submitted", "AgentTimeout"))
+        retries = [r.get("length_retries") for r in rs if r.get("length_retries") is not None]
+        retry_cell = f"{sum(retries)} in {sum(1 for x in retries if x)} steps" if retries else "-"
         rows.append([*key, len(rs), full / len(rs), new_ok / len(rs),
                      mean([r.get("step_pass_frac") for r in rs]), mean([r.get("regression_pass_frac") for r in rs]),
                      mean([r.get("n_failed_tests") for r in rs]),
-                     ", ".join(f"{k} {v}" for k, v in sorted(gave_up.items())) or "-"])
+                     ", ".join(f"{k} {v}" for k, v in sorted(gave_up.items())) or "-", retry_cell])
     return table(["agent", "model", "strategy", "kind", "n steps", "steps fully passed", "new tests all pass",
-                  "mean step_pass_frac", "mean regression_pass_frac", "mean failed tests", "agent gave up (exit status: steps)"], rows)
+                  "mean step_pass_frac", "mean regression_pass_frac", "mean failed tests", "agent gave up (exit status: steps)",
+                  "hidden length-retries"], rows)
 
 
 def failed_tests_summary(step_rows: list[dict[str, Any]], top: int = 20) -> str:

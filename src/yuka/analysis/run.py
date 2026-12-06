@@ -21,6 +21,8 @@ from .report import (
     failed_tests_summary,
     maintainability_report,
     near_miss_summary,
+    step_ending,
+    step_endings_summary,
     step_quality_summary,
 )
 
@@ -82,6 +84,8 @@ def analyse_step(trial: TrialRecord, step: StepRecord, chain_roots: list[Path], 
         "workspace": str(step.workspace) if step.workspace else None, "workspace_source": step.workspace_source,
     }
     row["agent_exit"] = step.agent_exit()
+    row["length_retries"] = step.length_retries()
+    row["ending"] = step_ending(row)
     failed = step.failed_tests()
     row["failed_tests"] = failed
     row["n_failed_tests"] = len(failed)
@@ -166,6 +170,11 @@ def run(paths: list[Path], out_dir: Path, *, manifest_paths: list[Path] | None =
           "## Near misses: step-level pass fractions by cell", "",
           "_`reward` is strict (all new tests pass and no regression). These columns show how close failing steps were._", "",
           near_miss_summary(step_rows), "",
+          "## How steps ended", "",
+          "_finished = the agent stopped on its own; budget = its token or call limit ended the step (LimitsExceeded, StepTokenBudgetExceeded, MaxTurnsReached); "
+          "gave up = another exit status from the agent (format-error strikes, length retries, context overflow); clock = Harbor's agent timeout; error = an exception without an exit status. "
+          "A clock ending depends on how fast the server was that hour: a pass meant to measure code should show none._", "",
+          step_endings_summary(step_rows), "",
           "## Most frequently failed hidden tests (agent trials only)", "",
           "_A test failed by every cell on a step usually means the instruction is ambiguous or the test over-specifies; check it before blaming the agents._", "",
           failed_tests_summary(step_rows), "",

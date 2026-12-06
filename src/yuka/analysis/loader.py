@@ -58,17 +58,35 @@ class StepRecord:
         """How the agent itself ended the step, when its native trajectory says so. mini-swe-agent writes
         ``info.exit_status`` (``Submitted``, ``RepeatedFormatError``, ``LimitsExceeded``, ``TimeExceeded``, ...);
         the ATIF conversion keeps only the messages, so a step the agent gave up on looks like a short normal one
-        there. Other agents: None."""
+        there. Yuka's Terminus-2 wrapper writes ``terminus2.exit.json`` (``LengthRetriesExceeded`` when it gave up
+        after replies cut at max_tokens, ``AgentTimeout`` when the step was cancelled, else null). Other agents: None."""
         if not self.agent_dir:
             return None
         native = self.agent_dir / "mini-swe-agent.trajectory.json"
-        if not native.exists():
+        if native.exists():
+            try:
+                status = (read_json(native).get("info") or {}).get("exit_status")
+            except (OSError, ValueError, AttributeError):
+                return None
+            return str(status) if status else None
+        t2 = self._terminus2_exit()
+        status = t2.get("exit_status") if t2 else None
+        return str(status) if status else None
+
+    def _terminus2_exit(self) -> dict[str, Any] | None:
+        if not self.agent_dir or not (self.agent_dir / "terminus2.exit.json").exists():
             return None
         try:
-            status = (read_json(native).get("info") or {}).get("exit_status")
-        except (OSError, ValueError, AttributeError):
+            data = read_json(self.agent_dir / "terminus2.exit.json")
+        except (OSError, ValueError):
             return None
-        return str(status) if status else None
+        return data if isinstance(data, dict) else None
+
+    def length_retries(self) -> int | None:
+        """Hidden model re-queries after replies cut at max_tokens in this step (Terminus-2 wrapper); None if unknown."""
+        t2 = self._terminus2_exit()
+        value = t2.get("length_retries") if t2 else None
+        return int(value) if value is not None else None
 
     def failed_tests(self) -> list[str]:
         """Names of failing/erroring hidden tests, parsed from JUnit XML (Yuka verifiers) or
@@ -323,6 +341,12 @@ def load_trial(trial_dir: Path, *, manifest_cells: dict[str, dict] | None = None
             sdir = trial_dir / "steps" / name
             verifier_dir = sdir / "verifier" if (sdir / "verifier").exists() else None
             step_rewards, outcome_source = resolve_outcome((sr.get("verifier_result") or {}).get("rewards") or {}, verifier_dir)
+            if "reward" not in step_rewards and (sr.get("exception_info") or {}).get("exception_type") == "VerifierTimeoutError":
+                # The hidden tests did not finish on the agent's code within the verifier's limit (a search that
+                # never ends, a quadratic loop): Harbor records no reward and drops the rest of the trial. That is a
+                # failed step, not a missing one; the pass fractions stay unknown.
+                step_rewards = {**step_rewards, "reward": 0.0, "step_pass": 0.0}
+                outcome_source = "verifier-timeout"
             ws, ws_source = resolve_workspace(sdir / "artifacts")
             steps.append(StepRecord(
                 name=name, index=i, rewards=step_rewards,
@@ -344,6 +368,11 @@ def load_trial(trial_dir: Path, *, manifest_cells: dict[str, dict] | None = None
             **_agent_ctx(results.get("agent_result")),
         ))
     rewards = dict((results.get("verifier_result") or {}).get("rewards") or {})
+    if "reward" not in rewards and any(st.outcome_source == "verifier-timeout" for st in steps):
+        # the trial was cut short by a verifier timeout: its reward is the mean over the steps the task has, the
+        # timed-out step and the steps that never ran counting 0 (the chains' multi_step_reward_strategy is "mean")
+        n_expected = len(read_toml(task_dir / "task.toml").get("steps") or []) if task_dir else 0
+        rewards["reward"] = sum(st.reward or 0.0 for st in steps) / max(n_expected, len(steps))
     attempt = 0
     name_parts = trial_dir.name.split("__")
     if len(name_parts) >= 3 and name_parts[-1].isdigit():

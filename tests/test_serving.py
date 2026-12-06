@@ -39,7 +39,7 @@ def test_sglang_native_command_keeps_key_out_of_argv(tmp_path, monkeypatch):
 
 
 def test_vllm_apptainer_command(tmp_path, monkeypatch):
-    for k, v in {"SIF_DIR": "/gs/sif", "HF_HOME": "/gs/hf", "MODELS_DIR": "/gs/models", "VLLM_TP": "4", "VLLM_PORT": "8000",
+    for k, v in {"T4TMPDIR": str(tmp_path / "t4"), "SIF_DIR": "/gs/sif", "HF_HOME": "/gs/hf", "MODELS_DIR": "/gs/models", "VLLM_TP": "4", "VLLM_PORT": "8000",
                  "VLLM_MODEL": "/gs/models/Qwen3.8-27B-FP8", "VLLM_SERVED_NAME": "Qwen/Qwen3.8-27B-FP8",
                  "YUKA_SERVE_SCRATCH": str(tmp_path / "scratch")}.items():
         monkeypatch.setenv(k, v)
@@ -58,6 +58,15 @@ def test_vllm_apptainer_command(tmp_path, monkeypatch):
     assert argv[argv.index("--model") + 1] == "/gs/models/Qwen3.8-27B-FP8" and "/gs/models:/gs/models" in argv
     assert env["APPTAINERENV_VLLM_API_KEY"] == "k123" and env["APPTAINERENV_HF_HOME"] == "/root/.cache/huggingface"
     assert prof.base_url == "http://127.0.0.1:8000/v1"
+    assert f"{tmp_path / 't4'}:{tmp_path / 't4'}" in argv
+
+    # outside a job ($T4TMPDIR or $YUKA_SERVE_SCRATCH unset) the launcher refuses instead of using /tmp or a literal "${...}" path
+    for var in ("T4TMPDIR", "YUKA_SERVE_SCRATCH"):
+        with monkeypatch.context() as m:
+            m.delenv(var)
+            bad = S.load_profile("tsubame-vllm", PROFILES)
+            with pytest.raises(ValueError, match="unset variable"):
+                S.build_command(bad, S.ServeState(bad, root=tmp_path / var), "k")
 
 
 def test_env_exports_and_status(tmp_path, monkeypatch):
@@ -100,7 +109,7 @@ def test_auto_port_and_foreign_server_detection(tmp_path, monkeypatch):
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    for k, v in {"SIF_DIR": "/gs/sif", "HF_HOME": "/gs/hf", "MODELS_DIR": "/gs/models", "VLLM_MODEL": "/gs/models/m",
+    for k, v in {"T4TMPDIR": str(tmp_path / "t4"), "SIF_DIR": "/gs/sif", "HF_HOME": "/gs/hf", "MODELS_DIR": "/gs/models", "VLLM_MODEL": "/gs/models/m",
                  "VLLM_SERVED_NAME": "Qwen/Qwen3.8-27B-FP8", "VLLM_PORT": "auto", "YUKA_SERVE_SCRATCH": str(tmp_path / "s")}.items():
         monkeypatch.setenv(k, v)
     prof = S.load_profile("tsubame-vllm", PROFILES)
@@ -169,7 +178,7 @@ def _fake_server(models, on_chat):
 
 
 def _tsubame_state(tmp_path, monkeypatch, port):
-    for k, v in {"SIF_DIR": "/gs/sif", "HF_HOME": "/gs/hf", "MODELS_DIR": "/gs/models", "VLLM_MODEL": "/gs/models/m",
+    for k, v in {"T4TMPDIR": str(tmp_path / "t4"), "SIF_DIR": "/gs/sif", "HF_HOME": "/gs/hf", "MODELS_DIR": "/gs/models", "VLLM_MODEL": "/gs/models/m",
                  "VLLM_SERVED_NAME": "Qwen/Qwen3.8-27B-FP8", "VLLM_PORT": "auto", "YUKA_SERVE_SCRATCH": str(tmp_path / "s")}.items():
         monkeypatch.setenv(k, v)
     prof = S.load_profile("tsubame-vllm", PROFILES)
@@ -221,3 +230,133 @@ def test_probe_times_out_without_a_server(tmp_path, monkeypatch):
     prof.probe_timeout_sec = 1
     with pytest.raises(TimeoutError, match="probe"):
         S.probe(prof, state)
+
+
+def test_matrix_preflights_agent_kwargs_with_harbor():
+    """``yuka matrix`` runs Harbor's option-schema check on every generated cell, so a bad kwarg fails on the laptop
+    rather than seven minutes into a cluster job (TSUBAME job 9323815, 2026-11-09)."""
+    import pytest
+
+    from yuka.matrix import expand, load_experiment, preflight_cells
+
+    cells = expand(load_experiment(REPO / "configs" / "experiments" / "tsubame-succ.yaml"), REPO)
+    preflight_cells(cells)
+    t2 = next(c for c in cells if "terminus2" in c.job_name)
+    assert t2.config["agents"][0]["kwargs"]["max_length_retries"] == 2
+    t2.config["agents"][0]["kwargs"]["no_such_option"] = 1
+    with pytest.raises(ValueError, match=rf"cell {t2.job_name}: .*\n.*Unknown option 'no_such_option'"):
+        preflight_cells(cells)
+
+
+def test_vllm_profile_passes_template_defaults_and_probe_fields_from_the_model_env(tmp_path, monkeypatch):
+    """qwen3.8-27b-fp8-rmed.env: reasoning effort as a server-side template default, the thinking budget in the probe."""
+    import json
+
+    monkeypatch.setenv("VLLM_CHAT_TEMPLATE_KWARGS", '{"reasoning_effort": "medium"}')
+    monkeypatch.setenv("VLLM_PROBE_EXTRA_BODY", '{"thinking_token_budget": 8192}')
+    prof, state = _tsubame_state(tmp_path, monkeypatch, 8000)
+    argv, _ = S.build_command(prof, state, "key")
+    i = argv.index("--default-chat-template-kwargs")
+    assert json.loads(argv[i + 1]) == {"reasoning_effort": "medium"}
+    assert prof.probe_extra_body == {"thinking_token_budget": 8192}
+    assert S.probe_request(prof, "tools")["thinking_token_budget"] == 8192
+    monkeypatch.delenv("VLLM_CHAT_TEMPLATE_KWARGS")
+    monkeypatch.delenv("VLLM_PROBE_EXTRA_BODY")
+    prof, state = _tsubame_state(tmp_path, monkeypatch, 8000)   # the plain model env: neither flag nor field
+    assert "--default-chat-template-kwargs" not in S.build_command(prof, state, "key")[0]
+    assert prof.probe_extra_body is None and "thinking_token_budget" not in S.probe_request(prof, "tools")
+    assert S._arg_list({"default-chat-template-kwargs": {"enable_thinking": False}}) == ["--default-chat-template-kwargs", '{"enable_thinking": false}']
+
+
+def test_probe_checks_that_the_thinking_budget_is_enforced(tmp_path, monkeypatch):
+    """Accepted is not enforced: with the budget ignored, a reply to the budget probe is still reasoning at max_tokens."""
+    monkeypatch.setenv("VLLM_PROBE_EXTRA_BODY", '{"thinking_token_budget": 8192}')
+    tool_answer = {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}]}
+    enforced = {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "reasoning": "x" * 200, "content": "A balanced BST keyed on low endpoints."}}]}
+    ignored = {"choices": [{"finish_reason": "length", "message": {"role": "assistant", "reasoning": "x" * 2000, "content": None}}]}
+
+    def server(budget_answer):
+        return _fake_server(["Qwen/Qwen3.8-27B-FP8"], lambda payload: (200, budget_answer if payload.get("thinking_token_budget") == S.THINKING_PROBE_BUDGET else tool_answer))
+
+    srv, seen = server(enforced)
+    prof, state = _tsubame_state(tmp_path, monkeypatch, srv.server_port)
+    try:
+        info = S.probe(prof, state)
+    finally:
+        srv.shutdown()
+    assert info["extra_body"] == {"thinking_token_budget": 8192}
+    assert info["thinking_budget"] == {"budget": 64, "finish_reason": "stop", "reasoning_chars": 200, "content_chars": 38}
+    assert seen[0]["payload"]["thinking_token_budget"] == 8192 and "tools" in seen[0]["payload"]
+    assert seen[1]["payload"]["thinking_token_budget"] == 64 and "tools" not in seen[1]["payload"]
+
+    srv, _ = server(ignored)
+    prof, state = _tsubame_state(tmp_path, monkeypatch, srv.server_port)
+    try:
+        with pytest.raises(RuntimeError, match="accepted but not enforced"):
+            S.probe(prof, state)
+    finally:
+        srv.shutdown()
+
+    srv, _ = _fake_server(["Qwen/Qwen3.8-27B-FP8"], lambda payload: (400, {"error": {"message": "thinking_token_budget is set but reasoning_config is not configured."}}))
+    prof, state = _tsubame_state(tmp_path, monkeypatch, srv.server_port)
+    try:
+        with pytest.raises(RuntimeError, match="HTTP 400 .*reasoning_config is not configured"):
+            S.probe(prof, state)
+    finally:
+        srv.shutdown()
+
+
+def test_start_strips_non_integer_vllm_port_and_supports_inkling_and_muse_envs(tmp_path, monkeypatch):
+    """Regression check for TSUBAME jobs 9618209/9618210 (`VLLM_PORT=auto`) + Inkling-2-Mini / Muse-Glimmer-30B flags."""
+    captured_env: dict[str, str] = {}
+
+    class DummyProc:
+        pid = 42424
+
+        def poll(self):
+            return None
+
+    def fake_popen(argv, stdout, stderr, env, start_new_session, cwd):
+        captured_env.update(env)
+        return DummyProc()
+
+    monkeypatch.setattr(S.subprocess, "Popen", fake_popen)
+    prof, state = _tsubame_state(tmp_path, monkeypatch, 8000)
+    monkeypatch.setattr(S.ServeState, "running", lambda self: False)
+    S.start(prof, state, wait=False, skip_preflight=True)
+    assert "VLLM_PORT" not in captured_env
+
+    # Inkling-2-Mini env flags
+    for k, v in {
+        "VLLM_SIF": "/gs/sif/vllm-openai-inkling-2-mini.sif",
+        "VLLM_MODEL": "/gs/models/Inkling-2-Mini",
+        "VLLM_SERVED_NAME": "thinkingmachines/Inkling-2-Mini",
+        "VLLM_REASONING_PARSER": "inkling",
+        "VLLM_TOOL_PARSER": "inkling",
+        "VLLM_CHAT_TEMPLATE_KWARGS": '{"reasoning_effort": "medium"}',
+    }.items():
+        monkeypatch.setenv(k, v)
+    ink_prof = S.load_profile("tsubame-vllm", PROFILES)
+    ink_argv, _ = S.build_command(ink_prof, S.ServeState(ink_prof, root=tmp_path), "k")
+    assert "/gs/sif/vllm-openai-inkling-2-mini.sif" in ink_argv
+    assert ink_argv[ink_argv.index("--reasoning-parser") + 1] == "inkling"
+    assert ink_argv[ink_argv.index("--tool-call-parser") + 1] == "inkling"
+    assert "--generation-config" not in ink_argv
+
+    # Muse-Glimmer-30B-FP8 env flags
+    for k, v in {
+        "VLLM_SIF": "/gs/sif/vllm-openai-v0.32.0.sif",
+        "VLLM_MODEL": "/gs/models/Muse-Glimmer-30B-FP8-block",
+        "VLLM_SERVED_NAME": "RedHatAI/Muse-Glimmer-30B-FP8-block",
+        "VLLM_GENERATION_CONFIG": "auto",
+        "VLLM_REASONING_PARSER": "muse_glimmer",
+        "VLLM_TOOL_PARSER": "muse_glimmer",
+        "VLLM_LIMIT_MM_PER_PROMPT": '{"image": 0}',
+    }.items():
+        monkeypatch.setenv(k, v)
+    muse_prof = S.load_profile("tsubame-vllm", PROFILES)
+    muse_argv, _ = S.build_command(muse_prof, S.ServeState(muse_prof, root=tmp_path), "k")
+    assert muse_argv[muse_argv.index("--generation-config") + 1] == "auto"
+    assert muse_argv[muse_argv.index("--reasoning-parser") + 1] == "muse_glimmer"
+    assert muse_argv[muse_argv.index("--tool-call-parser") + 1] == "muse_glimmer"
+    assert muse_argv[muse_argv.index("--limit-mm-per-prompt") + 1] == '{"image": 0}'

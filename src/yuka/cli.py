@@ -66,10 +66,11 @@ def matrix(
     print_commands: bool = typer.Option(True, help="Print the harbor run commands."),
 ) -> None:
     """Expand an experiment (agents x models x strategies) into Harbor job configs."""
-    from .matrix import expand, load_experiment, write_configs
+    from .matrix import expand, load_experiment, preflight_cells, write_configs
 
     spec = load_experiment(experiment)
     cells = expand(spec, ROOT)
+    preflight_cells(cells)   # Harbor's option-schema check now, not seven minutes into a cluster job
     out = out or ROOT / "configs" / "harbor" / "generated" / spec.name
     manifest = write_configs(cells, out, spec)
     rprint(f"[green]{len(cells)} job configs[/green] -> {out}  (manifest: {manifest})")
@@ -109,6 +110,8 @@ def handoff_compile(
     boundary: list[int] = typer.Option([], help="Hand-off after this many steps (repeatable; default: every boundary)."),
     min_reward: float = typer.Option(1.0, help="Only hand off from predecessor steps with reward >= this (use -1 for all)."),
     note: bool = typer.Option(True, help="Append a note that previous steps were done by someone else."),
+    dedupe: bool = typer.Option(True, help="Skip predecessors whose snapshot is byte-identical (ignoring .git) to one already in the set."),
+    quote_earlier: bool = typer.Option(True, help="End every successor step with the chain's earlier requests, quoted."),
 ) -> None:
     """Build successor tasks that start from predecessor workspace snapshots."""
     from .handoff import compile_handoffs
@@ -117,8 +120,10 @@ def handoff_compile(
     total = 0
     for j in job:
         idx = compile_handoffs(j, chains, out, manifest=man, boundaries=boundary or None,
-                               min_predecessor_reward=None if min_reward < 0 else min_reward, add_note=note)
-        rprint(f"{j.name}: {len(idx)} derived tasks")
+                               min_predecessor_reward=None if min_reward < 0 else min_reward, add_note=note, dedupe=dedupe,
+                               quote_earlier=quote_earlier)
+        dups = sum(len(e.get("duplicate_trials") or []) for e in read_json(out / "index.json", []))
+        rprint(f"{j.name}: {len(idx)} derived tasks" + (f" ({dups} duplicate snapshots in the set so far skipped)" if dups else ""))
         total += len(idx)
     rprint(f"[green]{total} derived tasks[/green] -> {out}  (index.json updated)")
 
@@ -142,12 +147,13 @@ def tasks_materialize(
     sif_dir: Path | None = typer.Option(None, help="Use <sif_dir>/<image>.sif as docker_image (Apptainer backends)."),
     tag: str = typer.Option("latest", help="Docker tag when not using SIFs."),
     image: list[str] = typer.Option([], help="chain=image overrides, e.g. txnledger=ghcr.io/me/yuka-task-txnledger:1"),
+    quote_earlier: bool = typer.Option(True, help="End every later chain step with the earlier requests, quoted."),
 ) -> None:
     """Copy a dataset with ``docker_image`` pinned for a given backend."""
     from .tasks import materialize
 
     overrides = dict(kv.split("=", 1) for kv in image)
-    written = materialize(dataset, out, image_for=overrides or None, sif_dir=sif_dir, tag=tag)
+    written = materialize(dataset, out, image_for=overrides or None, sif_dir=sif_dir, tag=tag, quote_earlier=quote_earlier)
     rprint(f"[green]{len(written)} tasks[/green] -> {out}")
 
 
@@ -185,9 +191,13 @@ def tsubame_plan(
     n_concurrent: int = typer.Option(8),
     env_file: str = typer.Option("$HOME/yuka/configs/tsubame.env", help="Sourced by the job for paths/model settings."),
     model_env: str | None = typer.Option(None, help="configs/tsubame/models/<name>.env sourced after env-file (model, TP, resource)."),
-    bundle: bool = typer.Option(True, help="One qsub script runs every cell of the manifest in sequence sharing the model server; --no-bundle writes one script per cell."),
+    bundle: bool = typer.Option(True, help="One qsub script runs every cell of the manifest concurrently against one model server; --no-bundle writes one script per cell."),
+    bundle_by: str | None = typer.Option(None, "--bundle-by", help="Split the bundle: 'agent' writes one script (one allocation, one server) per agent label."),
+    load_test: bool = typer.Option(False, "--load-test", help="Run scripts/tsubame/load_test.py after the server is up, before any cell (replaces `qsub -v YUKA_LOAD_TEST=1`, an option the TSUBAME AI-agent policy does not allow)."),
 ) -> None:
     """Write qsub scripts for a matrix: one allocation per bundle (default: all cells of the manifest), resumable."""
+    if bundle_by not in (None, "agent"):
+        raise typer.BadParameter("--bundle-by takes 'agent'")
     out.mkdir(parents=True, exist_ok=True)
     data = read_json(manifest)
     tmpl = template.read_text()
@@ -196,23 +206,42 @@ def tsubame_plan(
         resource = m.group(1) if m else None
     resource = resource or "node_f=1"
     cells = data["cells"]
-    groups = [cells] if bundle else [[c] for c in cells]
+    if not bundle:
+        groups = [[c] for c in cells]
+    elif bundle_by == "agent":
+        by_agent: dict[str, list] = {}
+        for c in cells:
+            by_agent.setdefault(c.get("agent_label") or c["agent"], []).append(c)
+        groups = list(by_agent.values())
+    else:
+        groups = [cells]
     scripts = []
     for grp in groups:
         if not grp:
             continue
         stem = f"{data['experiment']}__{grp[0].get('model_label') or 'bundle'}" if bundle else grp[0]["job_name"]
         config_dir = str(Path(grp[0]["config_path"]).parent)
+        if bundle and bundle_by == "agent":
+            # Each job regenerates the cell configs with its own server's URL (`yuka matrix --out $CONFIG_DIR`):
+            # two jobs sharing one directory would overwrite each other's endpoint, so each gets its own.
+            suffix = f"__{grp[0].get('agent_label') or grp[0]['agent']}"
+            stem += suffix
+            config_dir += suffix
         script = tmpl
         for k, v in {"__JOB_NAME__": stem, "__JOB_NAMES__": " ".join(c["job_name"] for c in grp), "__CONFIG_DIR__": config_dir,
                      "__EXPERIMENT__": data.get("experiment_path", ""), "__RESOURCE__": resource, "__WALLTIME__": walltime,
-                     "__GROUP__": group, "__N_CONCURRENT__": str(n_concurrent), "__ENV_FILE__": env_file, "__MODEL_ENV__": model_env or ""}.items():
+                     "__GROUP__": group, "__N_CONCURRENT__": str(n_concurrent), "__ENV_FILE__": env_file, "__MODEL_ENV__": model_env or "",
+                     "__LOAD_TEST__": "1" if load_test else "0"}.items():
             script = script.replace(k, v)
         path = out / f"{stem}.sh"
         path.write_text(script)
         scripts.append(path)
-    (out / "submit_all.sh").write_text("#!/bin/bash\n# Submit every script; add -hold_jid to chain allocations past 24h.\nset -e\ncd \"$(dirname \"$0\")\"\n" +
-                                       "\n".join(f"qsub -g {group} {p.name}" for p in scripts) + "\n")
+    (out / "logs").mkdir(exist_ok=True)   # the scripts say `-cwd -o logs/`: without the directory the job cannot write its output
+    # TSUBAME AI-agent policy (handbook §8.7): every submission passes -g, and consecutive qsub calls are >= 2 s apart.
+    (out / "submit_all.sh").write_text("#!/bin/bash\n# Submit every script; add -hold_jid to chain allocations past 24h.\n"
+                                       "# Serial, >= 2 s between qsub calls (TSUBAME AI-agent policy, docs/tsubame.md).\n"
+                                       "set -e\ncd \"$(dirname \"$0\")\"\n" +
+                                       "\nsleep 3\n".join(f"qsub -g {group} {p.name}" for p in scripts) + "\n")
     rprint(f"[green]{len(scripts)} qsub scripts[/green] -> {out} (submit_all.sh; resource {resource}, walltime {walltime})")
     for name in _finished_job_dirs(env_file, [c["job_name"] for c in cells]):
         rprint(f"[red]{name} already has a final result.json under JOBS_DIR[/red]: the job script refuses to resume a finished cell; "

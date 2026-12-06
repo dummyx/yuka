@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .util import read_yaml
 
@@ -98,7 +98,18 @@ class ServeProfile(BaseModel):
         '(required by mini-swe-agent 2.x; vLLM answers 400 without --enable-auto-tool-choice/--tool-call-parser), '
         '"chat" = plain chat completion, "none" = skip.'))
     probe_timeout_sec: int = Field(default=180, description="Budget for the probe (first request may be slow).")
+    probe_extra_body: dict[str, Any] | None = Field(default=None, description=(
+        "Extra request fields the agents will send (a JSON object, or a JSON string from an environment variable; "
+        "empty = none), added to the probe so a server that rejects them fails before any trial. With "
+        "thinking_token_budget in it, a second request checks that the budget is enforced, not just accepted."))
     install: InstallSpec = Field(default_factory=InstallSpec)
+
+    @field_validator("probe_extra_body", mode="before")
+    @classmethod
+    def _parse_probe_extra_body(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return json.loads(value) if value.strip() else None
+        return value
 
     @property
     def auto_port(self) -> bool:
@@ -230,10 +241,12 @@ def _flag(name: str) -> str:
 def _arg_list(args: dict[str, Any]) -> list[str]:
     out: list[str] = []
     for key, value in args.items():
-        if value is None or value is False:
+        if value is None or value is False or value == "":   # "" = an unset ${VAR:-} in the profile
             continue
         if value is True:
             out.append(_flag(key))
+        elif isinstance(value, dict):
+            out.extend([_flag(key), json.dumps(value)])
         elif isinstance(value, list):
             out.extend([_flag(key), *map(str, value)])
         else:
@@ -279,6 +292,11 @@ def build_command(profile: ServeProfile, state: ServeState, api_key: str) -> tup
     # scratch directory as /root and /tmp instead of --containall/--writable-tmpfs; the host /dev
     # (incl. /dev/shm for tensor parallel) stays bound; settings and the API key travel through
     # APPTAINERENV_* so they never show up in `ps`.
+    # A variable left unset (e.g. $T4TMPDIR outside a TSUBAME job) stays as literal "${...}" text: refuse it rather than
+    # create a directory of that name or fall back to /tmp (TSUBAME AI-agent policy, docs/tsubame.md).
+    unresolved = [s for s in (profile.scratch_dir or "", *profile.binds) if "${" in s]
+    if unresolved:
+        raise ValueError(f"profile {profile.name!r}: unset variable in {unresolved}; run inside a job that sets it")
     scratch = Path(profile.scratch_dir) if profile.scratch_dir else state.dir / "scratch"
     for sub in ("home", "tmp"):
         (scratch / sub).mkdir(parents=True, exist_ok=True)
@@ -387,6 +405,9 @@ def start(profile: ServeProfile, state: ServeState, *, wait: bool, skip_prefligh
         state.port_file.write_text(str(pick_free_port(profile.host)))
     argv, extra_env = build_command(profile, state, key)
     env = {**os.environ, **extra_env}
+    if profile.backend == "vllm" and "VLLM_PORT" in env and not str(env["VLLM_PORT"]).isdigit():
+        # vllm/envs.py parses $VLLM_PORT as an integer distributed port; keep Yuka's "auto" out of the child env.
+        env.pop("VLLM_PORT", None)
     log = open(state.log_file, "ab")
     proc = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True, cwd=state.dir)
     state.proc = proc
@@ -440,7 +461,44 @@ def probe_request(profile: ServeProfile, mode: str) -> dict[str, Any]:
     if mode == "tools":
         body["tools"] = [PROBE_TOOL]
         body["tool_choice"] = "auto"
+    body.update(profile.probe_extra_body or {})
     return body
+
+
+THINKING_PROBE_BUDGET = 64
+THINKING_PROBE_MAX_TOKENS = 512
+
+
+def thinking_budget_probe_request(profile: ServeProfile) -> dict[str, Any]:
+    """A request that invites long reasoning under a tiny thinking budget: with the budget enforced the server
+    closes the reasoning after ``THINKING_PROBE_BUDGET`` tokens and the answer starts well inside ``max_tokens``."""
+    return {"model": profile.served_model_name, "max_tokens": THINKING_PROBE_MAX_TOKENS, "temperature": 0,
+            "thinking_token_budget": THINKING_PROBE_BUDGET,
+            "messages": [{"role": "user", "content": "Design an interval tree with insert, delete and stabbing queries. "
+                                                     "Think it through in depth before answering, then answer in one sentence."}]}
+
+
+def thinking_budget_probe(profile: ServeProfile, state: ServeState, timeout: float) -> dict[str, Any]:
+    """Check that ``thinking_token_budget`` is enforced. vLLM accepts the field whenever a reasoning parser is set,
+    but the budget only bites if the parser's start/end strings tokenize and the template's open ``<think>`` is
+    seen; a run that relies on it and silently lacks it is as clock-bound as the ones it replaces."""
+    code, body = _post_json(f"{state.local_url()}/v1/chat/completions", thinking_budget_probe_request(profile), state.api_key(), timeout=timeout)
+    if code != 200:
+        raise RuntimeError(f"server answered HTTP {code or 'timeout'} to the thinking-budget probe: {_error_message(body)}")
+    try:
+        choice = json.loads(body)["choices"][0]
+        msg = choice.get("message") or {}
+    except (json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError):
+        raise RuntimeError(f"thinking-budget probe got HTTP 200 but no choices in the answer: {body[:300]}")
+    reasoning = msg.get("reasoning") or msg.get("reasoning_content") or ""
+    content = msg.get("content") or ""
+    info = {"budget": THINKING_PROBE_BUDGET, "finish_reason": choice.get("finish_reason"),
+            "reasoning_chars": len(reasoning), "content_chars": len(content)}
+    if not content.strip() and choice.get("finish_reason") == "length":
+        raise RuntimeError(f"thinking_token_budget={THINKING_PROBE_BUDGET} was accepted but not enforced: after "
+                           f"{THINKING_PROBE_MAX_TOKENS} tokens the reply was still reasoning ({len(reasoning)} chars, no answer). "
+                           f"Check --reasoning-parser / --reasoning-config in the serving profile; see {state.log_file}")
+    return info
 
 
 def _error_message(body: str) -> str:
@@ -475,8 +533,14 @@ def probe(profile: ServeProfile, state: ServeState, mode: str | None = None) -> 
             except (json.JSONDecodeError, KeyError, IndexError, TypeError):
                 raise RuntimeError(f"probe ({mode}) got HTTP 200 but no choices in the answer: {body[:300]}")
             calls = (msg.get("message") or {}).get("tool_calls") or []
-            return {"mode": mode, "finish_reason": msg.get("finish_reason"), "tool_calls": len(calls),
+            info = {"mode": mode, "finish_reason": msg.get("finish_reason"), "tool_calls": len(calls),
                     "latency_s": round(time.time() - t0, 1)}
+            extra = profile.probe_extra_body or {}
+            if extra:
+                info["extra_body"] = extra
+            if "thinking_token_budget" in extra:
+                info["thinking_budget"] = thinking_budget_probe(profile, state, timeout=max(30.0, deadline - time.time()))
+            return info
         if code != 0:
             what = "tool calling" if mode == "tools" else "chat completions"
             raise RuntimeError(f"server answered HTTP {code} to the {what} probe: {_error_message(body)}\n"

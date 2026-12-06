@@ -8,7 +8,12 @@
 #     bootstrap.sh does not need network access or pip at container start
 #   * tmux + asciinema for terminal agents, git for workspace snapshots
 #   * pytest in the task interpreter because HPC runs use the shared verifier mode
-FROM ubuntu:24.04
+# Pinned by digest (2026-11-15): the 24.04 tag moved in November, and an unpinned rebuild gave a base 70 MB larger
+# with newer apt packages and newer unpinned dependencies of the mini-swe-agent toolchain, under the same
+# yuka-base:0.2 tag. This digest is the one every SIF on TSUBAME was built from (2026-10-29). The layers below it
+# are reproduced only from the build cache on prg; apt and `uv tool install` are not pinned, so without that cache
+# the tarballs and SIFs are the record, not this file.
+FROM ubuntu:24.04@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \

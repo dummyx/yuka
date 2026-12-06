@@ -96,6 +96,7 @@ class TrajectoryMetrics:
     final_message_claims_success: bool = False
     reasoning_chars: int = 0
     mean_completion_tokens_per_call: float | None = None
+    max_completion_tokens_per_call: int | None = None   # the largest recorded reply (reasoning included)
 
     def as_dict(self) -> dict[str, Any]:
         return {k: v for k, v in self.__dict__.items()}
@@ -312,6 +313,8 @@ def compute(trajectory: dict[str, Any] | None) -> TrajectoryMetrics:
     n_calls = m.n_llm_calls or m.n_agent_steps
     if m.completion_tokens is not None and n_calls:
         m.mean_completion_tokens_per_call = m.completion_tokens / n_calls
+    per_call = [(s.get("metrics") or {}).get("completion_tokens") for s in agent_steps]
+    m.max_completion_tokens_per_call = max((c for c in per_call if c), default=None)
 
     timestamps = [_parse_ts(s.get("timestamp")) for s in steps]
     timestamps = [t for t in timestamps if t]

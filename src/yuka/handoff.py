@@ -16,6 +16,7 @@ multi-step tasks: the first remaining step carries the snapshot in its ``workdir
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 from dataclasses import dataclass, field
@@ -23,16 +24,21 @@ from pathlib import Path
 from typing import Any
 
 from .analysis.loader import is_trial_dir, result_path
-from .tasks import copy_task, load_task
+from .tasks import CHAIN_NOTE, copy_task, load_task, own_request, quote_requests
 from .util import read_json, read_toml, short_hash, slugify, write_json, write_toml
 
 SETUP_SH = """#!/bin/bash
-# Yuka hand-off: replace the workspace with the predecessor's snapshot.
+# Yuka hand-off: replace the workspace with the predecessor's snapshot. A snapshot taken from a run carries the
+# run's .git. One built outside a container (the frozen reference of tasks/v2-brownfield) carries none: the
+# image's repository is kept then, so the workspace stays a git repository and the predecessor's work shows as
+# changes against the baseline commit, as it does after an oracle run.
 set -e
 WD="$(cd "$(dirname "$0")" && pwd)"
 SNAP="$WD/.yuka_handoff/workspace"
 if [ -d "$SNAP" ]; then
-  find "$WD" -mindepth 1 -maxdepth 1 ! -name .yuka_handoff ! -name setup.sh -exec rm -rf {} +
+  KEEP=()
+  [ -e "$SNAP/.git" ] || KEEP=(! -name .git)
+  find "$WD" -mindepth 1 -maxdepth 1 ! -name .yuka_handoff ! -name setup.sh "${KEEP[@]}" -exec rm -rf {} +
   cp -a "$SNAP/." "$WD/"
   rm -rf "$WD/.yuka_handoff"
 fi
@@ -76,6 +82,24 @@ def _cell_from_manifest(manifest: dict | None, job_name: str) -> dict[str, Any]:
     return parse_job_name(job_name) or {}
 
 
+SNAPSHOT_HASH_EXCLUDE = {".git", "__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "node_modules"}
+
+
+def snapshot_hash(workspace: Path) -> str:
+    """Content hash of a workspace snapshot: relative paths + bytes, ignoring VCS and caches.
+
+    Two oracle attempts leave byte-identical code but different ``.git`` commit timestamps;
+    for the matrix they are one predecessor, so the compiler keeps one derived task per hash.
+    """
+    h = hashlib.sha256()
+    for f in sorted(p for p in Path(workspace).rglob("*") if p.is_file()):
+        rel = f.relative_to(workspace)
+        if SNAPSHOT_HASH_EXCLUDE.intersection(rel.parts):
+            continue
+        h.update(str(rel).encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()[:16]
+
+
 def _step_rewards(results: dict) -> dict[str, dict[str, float]]:
     out: dict[str, dict[str, float]] = {}
     for step in results.get("step_results") or []:
@@ -94,13 +118,29 @@ def compile_handoffs(
     min_predecessor_reward: float | None = 1.0,
     add_note: bool = True,
     require_all_predecessor_steps_pass: bool = False,
+    dedupe: bool = True,
+    quote_earlier: bool = True,
 ) -> list[dict[str, Any]]:
-    """Build derived tasks; returns an index of what was produced (also written as JSON)."""
+    """Build derived tasks; returns an index of what was produced (also written as JSON).
+
+    With ``quote_earlier`` (default since 2026-11-19) every successor step ends with the earlier requests of the
+    chain, quoted for reference: the predecessor's and those of the successor steps before it. The entry and
+    handoff.json record it as ``quotes_earlier``; sets compiled before that date have no such key.
+
+    With ``dedupe`` (default), a predecessor whose snapshot has the same content hash as one
+    already emitted for the same chain, boundary and label (e.g. the five attempts of the oracle
+    rehearsal) is not written again; its trial is listed under the kept entry's
+    ``duplicate_trials`` instead.
+    """
     job_dir, chains_dir, out_dir = Path(job_dir), Path(chains_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     job_name = job_dir.name
     cell = _cell_from_manifest(manifest, job_name)
     index: list[dict[str, Any]] = []
+    seen: dict[tuple[str, int, str, str], dict[str, Any]] = {}
+    for e in read_json(out_dir / "index.json", []):   # earlier compile calls into the same set count too
+        if e.get("snapshot_hash") and (out_dir / e["task"]).is_dir():
+            seen[(e["chain"], e["boundary"], e["predecessor"]["label"], e["snapshot_hash"])] = e
 
     for trial_dir in _trial_dirs(job_dir):
         results = read_json(result_path(trial_dir), {})
@@ -131,25 +171,34 @@ def compile_handoffs(
             pred_steps, succ_steps = list(chain.steps[:k]), list(chain.steps[k:])
             last = pred_steps[-1]
             snapshot = trial_dir / "steps" / last / "artifacts" / "workspace"
-            if not snapshot.is_dir():
+            if not snapshot.is_dir() or not any(snapshot.iterdir()):
+                # no directory, or an empty one: Harbor's workspace download is best-effort and has failed on a
+                # rewarded step (tar "Cannot savedir" under .git, 4 of 24 txnledger trials of the budgeted writer
+                # pass, last step only). An empty workspace is not a predecessor's code.
                 continue
             if min_predecessor_reward is not None:
                 checked = pred_steps if require_all_predecessor_steps_pass else [last]
                 if any(rewards.get(s, {}).get("reward", 0) < min_predecessor_reward for s in checked):
+                    continue
+            snap_hash = snapshot_hash(snapshot)
+            if dedupe:
+                kept = seen.get((task_name, k, pred_label, snap_hash))
+                if kept is not None and kept.get("predecessor", {}).get("trial_name") != trial_dir.name:
+                    kept.setdefault("duplicate_trials", []).append(f"{job_name}/{trial_dir.name}")
                     continue
             trial_short = short_hash(trial_dir.name)
             derived_name = f"{task_name}__from-{last}__{pred_label}__{trial_short}"
             dst = out_dir / derived_name
             if dst.exists():
                 shutil.rmtree(dst)
-            _write_derived_task(chain_dir, dst, succ_steps, snapshot, add_note)
+            _write_derived_task(chain_dir, dst, succ_steps, snapshot, add_note, list(chain.steps) if quote_earlier else None)
             pred = Predecessor(job_name=job_name, trial_name=trial_dir.name, agent=agent_name,
                                model=model_name, strategy=cell.get("strategy"), label=pred_label,
                                steps=pred_steps, rewards=rewards)
             handoff = {
                 "chain": task_name, "boundary": k, "predecessor_steps": pred_steps,
                 "successor_steps": succ_steps, "predecessor": pred.__dict__,
-                "snapshot_source": str(snapshot),
+                "snapshot_source": str(snapshot), "snapshot_hash": snap_hash, "quotes_earlier": bool(quote_earlier),
             }
             cfg = read_toml(dst / "task.toml")
             cfg.setdefault("metadata", {})["yuka_handoff"] = _strip_none(json.loads(json.dumps(handoff)))
@@ -161,14 +210,17 @@ def compile_handoffs(
             )
             write_toml(dst / "task.toml", cfg)
             write_json(dst / "handoff.json", handoff)
-            index.append({"task": derived_name, "path": str(dst), **handoff})
+            entry = {"task": derived_name, "path": str(dst), **handoff}
+            index.append(entry)
+            seen[(task_name, k, pred_label, snap_hash)] = entry
 
     metric_src = chains_dir / "metric.py"
     if metric_src.exists():
         shutil.copy2(metric_src, out_dir / "metric.py")
     existing = read_json(out_dir / "index.json", [])
     known = {e["task"] for e in index}
-    merged = [e for e in existing if e.get("task") not in known] + index
+    by_task = {e["task"]: e for e in seen.values()}   # carries duplicate_trials added to older entries
+    merged = [by_task.get(e.get("task"), e) for e in existing if e.get("task") not in known] + index
     write_json(out_dir / "index.json", merged)
     return index
 
@@ -182,7 +234,9 @@ def _strip_none(value):
     return value
 
 
-def _write_derived_task(chain_dir: Path, dst: Path, succ_steps: list[str], snapshot: Path, add_note: bool) -> None:
+def _write_derived_task(chain_dir: Path, dst: Path, succ_steps: list[str], snapshot: Path, add_note: bool,
+                        quote_steps: list[str] | None = None) -> None:
+    """``quote_steps``: all steps of the chain in order, to end every successor step with the earlier requests."""
     dst.mkdir(parents=True)
     for name in ("environment", "tests", "README.md"):
         src = chain_dir / name
@@ -200,9 +254,15 @@ def _write_derived_task(chain_dir: Path, dst: Path, succ_steps: list[str], snaps
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache"))
     (workdir / "setup.sh").write_text(SETUP_SH)
     (workdir / "setup.sh").chmod(0o755)
-    if add_note:
-        instr = first / "instruction.md"
-        instr.write_text(instr.read_text().rstrip() + HANDOFF_NOTE)
+    # the chain may be a built dataset whose later steps already carry quotes: start from each step's own request
+    own = {s: own_request((chain_dir / "steps" / s / "instruction.md").read_text()) for s in (quote_steps or succ_steps)}
+    for step in succ_steps:
+        earlier = [own[s] for s in quote_steps[: quote_steps.index(step)]] if quote_steps else []
+        if step == succ_steps[0] and add_note:
+            note = HANDOFF_NOTE          # with the quote this is the version `s` of the audit experiment
+        else:
+            note = CHAIN_NOTE if earlier else "\n"
+        (dst / "steps" / step / "instruction.md").write_text(own[step] + note + quote_requests(earlier))
     cfg = read_toml(chain_dir / "task.toml")
     cfg["steps"] = [s for s in cfg.get("steps", []) if s["name"] in succ_steps]
     write_toml(dst / "task.toml", cfg)

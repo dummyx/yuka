@@ -56,21 +56,87 @@ def copy_task(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns(*SKIP_COPY), dirs_exist_ok=True)
 
 
+def _same_tree(a: Path, b: Path) -> bool:
+    """True if both directories hold the same relative paths with the same bytes and permission bits."""
+    def listing(root: Path) -> dict[str, Path]:
+        return {str(q.relative_to(root)): q for q in sorted(root.rglob("*"))}
+
+    la, lb = listing(a), listing(b)
+    if la.keys() != lb.keys():
+        return False
+    for rel, qa in la.items():
+        qb = lb[rel]
+        if qa.is_dir() != qb.is_dir() or (qa.stat().st_mode & 0o777) != (qb.stat().st_mode & 0o777):
+            return False
+        if qa.is_file() and qa.read_bytes() != qb.read_bytes():
+            return False
+    return True
+
+
+# -- earlier requests, quoted in later steps -----------------------------------------------
+#
+# Every step of a chain runs in a new session that sees only its own instruction, and so does the successor of a
+# hand-off. Without the earlier requests it cannot know what the code it finds is supposed to do (audit experiment,
+# docs/tsubame.md, 2026-11-19: with the earlier request quoted a successor repaired failed first steps in 16 of 44
+# runs against 6 of 44). From 2026-11-19 a later step's instruction therefore ends with the earlier requests,
+# quoted for reference. The chain sources keep each request once; the quotes are added when a dataset is built
+# (`materialize`) and when hand-off tasks are compiled.
+
+NOTE_MARK = "\n\n---\n*Note:* this request continues work on an existing codebase."
+CHAIN_NOTE = NOTE_MARK + "\n"
+
+
+def own_request(text: str) -> str:
+    """A step's instruction without the note and the quoted earlier requests that a build may have added."""
+    cut = text.find(NOTE_MARK)
+    return (text if cut < 0 else text[:cut]).rstrip()
+
+
+def quote_requests(requests: list[str]) -> str:
+    """The earlier requests as a block to put at the end of an instruction, after a note; "" if there are none."""
+    if not requests:
+        return ""
+
+    def quoted(text: str) -> str:
+        return "\n".join(("> " + line).rstrip() for line in text.strip().splitlines())
+    if len(requests) == 1:
+        return "\nFor reference, this was the previous request:\n\n" + quoted(requests[0]) + "\n"
+    blocks = [f"Request {i}:\n\n{quoted(r)}" for i, r in enumerate(requests, 1)]
+    return "\nFor reference, these were the previous requests, in order:\n\n" + "\n\n".join(blocks) + "\n"
+
+
+def quote_earlier_steps(task_dir: Path, steps: list[str] | tuple[str, ...]) -> None:
+    """Rewrite the instructions of a chain's later steps so that each ends with the earlier requests. Idempotent."""
+    own = [own_request((Path(task_dir) / "steps" / s / "instruction.md").read_text()) for s in steps]
+    for i, step in enumerate(steps):
+        text = own[i] + ("\n" if i == 0 else CHAIN_NOTE + quote_requests(own[:i]))
+        (Path(task_dir) / "steps" / step / "instruction.md").write_text(text)
+
+
 def materialize(dataset_dir: Path, out_dir: Path, *, image_for: dict[str, str] | None = None,
-                sif_dir: Path | None = None, tag: str = "latest") -> list[Path]:
+                sif_dir: Path | None = None, tag: str = "latest", quote_earlier: bool = True) -> list[Path]:
     """Copy a dataset, pinning ``[environment].docker_image`` per task.
 
     For Harbor's singularity backend ``docker_image`` must point to a registry image or an
     absolute ``.sif`` path, because no image is built at run time. ``sif_dir`` makes every
     task use ``<sif_dir>/<image_tag>.sif``; ``image_for`` overrides individual chains.
+
+    With ``quote_earlier`` (default) every later step of a chain ends with the earlier requests, quoted
+    (``metadata.yuka_quote_earlier`` records it). Hand-off tasks are left as compiled: they do not hold the
+    earlier steps, and `yuka handoff compile` has already written their quotes.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
+    # Each task is built in a staging directory next to the dataset (never inside it, where a job listing the
+    # dataset would see it as a task) and swapped in only if it differs: a task that is already up to date is not
+    # touched, so re-materialising (the CPU rehearsal does) cannot pull a task from under a running job.
+    staging = out_dir.parent / f".{out_dir.name}.staging"
+    if staging.exists():
+        shutil.rmtree(staging)
     for task in iter_tasks(dataset_dir):
-        dst = out_dir / task.name
-        if dst.exists():
-            shutil.rmtree(dst)
+        final = out_dir / task.name
+        dst = staging / task.name
         copy_task(task.path, dst)
         cfg = read_toml(dst / "task.toml")
         env = cfg.setdefault("environment", {})
@@ -84,8 +150,23 @@ def materialize(dataset_dir: Path, out_dir: Path, *, image_for: dict[str, str] |
         else:
             image = f"{task.image_tag}:{tag}"
         env["docker_image"] = image
+        if task.is_chain and task.kind != "derived":
+            if quote_earlier:
+                quote_earlier_steps(dst, task.steps)
+            cfg.setdefault("metadata", {})["yuka_quote_earlier"] = bool(quote_earlier)
         write_toml(dst / "task.toml", cfg)
-        written.append(dst)
+        if final.exists() and _same_tree(dst, final):
+            shutil.rmtree(dst)
+        else:
+            if final.exists():
+                old = staging / f"{task.name}.old"
+                final.rename(old)
+                dst.rename(final)
+                shutil.rmtree(old)
+            else:
+                dst.rename(final)
+        written.append(final)
+    shutil.rmtree(staging, ignore_errors=True)
     for extra in ("metric.py",):
         src = Path(dataset_dir) / extra
         if src.exists():

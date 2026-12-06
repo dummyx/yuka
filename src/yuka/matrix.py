@@ -215,6 +215,30 @@ def load_experiment(path: Path) -> ExperimentSpec:
     return spec
 
 
+def preflight_cells(cells: list[JobCell]) -> None:
+    """Run Harbor's agent preflight (option-schema validation) on every cell's agents, without credentials.
+
+    ``harbor run`` does the same before queueing trials, but by then a cluster job has already paid for
+    its node and model start-up: TSUBAME job 9323815 (2026-11-09) died on ``Unknown option
+    'max_length_retries'`` seven minutes in. Raises ``ValueError`` naming the cell.
+    """
+    from harbor.agents.factory import AgentFactory, agent_config_kwargs
+    from harbor.models.trial.config import AgentConfig
+
+    for cell in cells:
+        for agent in cell.config.get("agents", []):
+            cfg = AgentConfig.model_validate(agent)
+            kwargs = agent_config_kwargs(cfg)
+            for name in ("model_api_key_name", "model_api_format"):
+                kwargs.pop(name, None)
+            try:
+                AgentFactory.get_agent_class_from_config(cfg).preflight(
+                    kwargs=kwargs, env=dict(cfg.env or {})
+                )
+            except ValueError as exc:
+                raise ValueError(f"cell {cell.job_name}: {exc}") from exc
+
+
 def write_configs(cells: list[JobCell], out_dir: Path, spec: ExperimentSpec) -> Path:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
