@@ -8,7 +8,8 @@ the broader literature notes.
 2026-12-09 (§4.7) covering process-requirement adherence, agent skill effectiveness, specification-driven
 confirmation bias, and test-based / best-of-N candidate selection (CodeT, MBR-EXEC, Agentless, TCG, GRACE,
 turn-level best-of-N, rubric critics). Also updated Yuka's own cross-references for E44 (`tsubame-matrix-quote`),
-E54 (`prg-audit-sampling`), E55 (`prg-crosstest-sampling`), and the `Q6` reference-incompatible test audit. Earlier E51 within-codebase inherited-test evidence remains at
+E54 (`prg-audit-sampling`), E55 (`prg-crosstest-sampling`), the `Q6` reference-incompatible test audit, and
+Harbor 0.25.0's `bootstrap.sh` root cause (§5). Earlier E51 within-codebase inherited-test evidence remains at
 [E51 experiment and scope](experiments/05-benchmark-v2.md#e51-readout).
 
 Synthesised from three fresh surveys in `docs/research/` (benchmarks landscape; code-quality
@@ -738,4 +739,10 @@ No community write-ups on Harbor or vLLM on TSUBAME 4.0 exist (EN+JA). Harbor's 
 --pid`) plus open issues #1712/#1713/#3350/#3351 and PRs #2950 (full Apptainer env with
 Slurm workers, SIF cache, offline mode) and #2910 (ZIH Capella fixes for tmux sockets on
 Lustre and exec-spawned processes on Apptainer 1.5) are the reference points; details and
-the verified TSUBAME facts are in [`docs/tsubame.md`](tsubame.md).
+the verified TSUBAME facts are in [`docs/tsubame.md`](tsubame.md). Direct source inspection of
+Harbor 0.25.0 on 2026-12-09 (`harbor/environments/singularity/bootstrap.sh`, lines 12–14) also
+identified an unreported HPC startup failure mode: `bootstrap.sh` unconditionally executes
+`apt-get update -qq 2>/dev/null || true` with no timeout on every sandbox start even when
+`/opt/harbor-server` is pre-baked in the SIF, causing 900 s `EnvironmentStartTimeoutError`
+failures whenever cluster outbound NAT or Ubuntu mirrors stall (explaining E44's resumed trials
+and rehearsal `9738714` Part 4's transient timeouts).

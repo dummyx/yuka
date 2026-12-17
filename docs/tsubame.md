@@ -224,7 +224,8 @@ year-old model and a six-month-old vLLM because defaults were copied without che
 > `thinkingmachines/Inkling-2-Mini` (released `2026-11-20`, Apache-2.0, `inkling-2-mini.env`, requires
 > `docker://vllm/vllm-openai:inkling-2-mini` / `v0.35.0+` nightly) and `RedHatAI/Muse-Glimmer-30B-FP8-block` /
 > `meta-models/Muse-Glimmer-30B` (released `2026-08-10`, Apache-2.0, `muse-glimmer-30b-fp8.env`, supported on
-> `vllm >= 0.28.0` including staged `v0.32.0`). Do not overwrite `vllm-openai-v0.32.0.sif` while E44 runs.
+> `vllm >= 0.28.0` including staged `v0.32.0`).
+> **Primary-source update (2026-12-08):** `vLLM v0.35.0` is now released with native `thinkingmachines/Inkling-2-Mini` and `Muse-Glimmer-30B` support (CUDA 13.2.1; NVIDIA CUDA 13.x minor-version compatibility supports Linux driver `>= 580`, matching TSUBAME's `580.105`, with `VLLM_ENABLE_CUDA_COMPATIBILITY=1` bundled if needed). E44 has finished, so `vllm-openai-v0.35.0.sif` can be staged alongside `v0.32.0.sif` and verified via user-submitted free trials.
 
 ## One-time setup
 
@@ -272,13 +273,13 @@ uv run yuka tasks materialize tasks/chains --out build/tasks/chains --sif-dir $S
 uv run yuka tasks materialize tasks/derived/pilot --out build/tasks/derived-pilot --sif-dir $SIF_DIR
 ```
 
-## AI-agent policy (handbook §8, read 2026-12-01)
+## AI-agent policy (handbook §8, read 2026-12-01; re-read live 2026-12-08)
 
 The centre publishes rules that every AI agent acting on TSUBAME4 for a user must follow, and asks users to
 hand them to their agents: "8. Use of TSUBAME by AI Agents",
 https://www.t4.cii.isct.ac.jp/docs/handbook.ja/ai_policy/ (authoritative, checked live 2026-12-17) and
 https://www.t4.cii.isct.ac.jp/docs/handbook.en/ai_policy/. Both were read in full on **2026-12-01 19:10 JST**, and
-the two versions say the same thing. Below is a summary, not a copy. The policy says it can change, so
+the authoritative Japanese page (`Last Modified: 2026-12-07`) was re-read in full on **2026-12-08** (all substantive rules below match). Below is a summary, not a copy. The policy says it can change, so
 **an agent must read the live page again before doing TSUBAME work if 24 h have passed since the last
 read.** This summary, memory and earlier conversations do not count as the current version. If the page cannot
 be reached, the last version read applies, and any operation whose permission is unclear is treated as not
@@ -726,6 +727,18 @@ From Harbor issues #1712 (DNS stripped under `--containall`), #1713 (60 s health
 workers): if `bootstrap.sh` fails to install `uvicorn/fastapi`, the base image already
 pre-bakes `/opt/harbor-server`, so prefer custom images over public ones for real runs;
 if exec-spawned processes die early, pin Apptainer behaviour with `--pid` (already set).
+
+* **Harbor 0.25.0 `bootstrap.sh` unconditional `apt-get update` causes `EnvironmentStartTimeoutError`
+  (verified 2026-12-09).** Direct inspection of installed `harbor/environments/singularity/bootstrap.sh`
+  (lines 12–14) shows that even when `/opt/harbor-server` and `tmux` are pre-baked in the SIF,
+  `bootstrap.sh` unconditionally runs `apt-get update -qq 2>/dev/null || true` with no timeout on
+  every sandbox start. Whenever TSUBAME compute-node outbound NAT or an Ubuntu archive mirror stalls,
+  failures (observed in E44's resumed cells and in `9738714` Part 4 and Part 11). Fixed on 2026-12-09 by
+  `yuka.harbor.envs:SingularityPrebaked` (set automatically for `type: singularity` by `yuka.matrix.expand`),
+  which guards the staged `bootstrap.sh` so pre-baked Yuka SIFs skip `apt-get update -qq` completely while
+  bounding fallback installs to `timeout 30`. For agent-submitted GPU preflight under AI-agent policy §8.7
+  (which always requires `-g`), `scripts/tsubame/job_gpu_smoke_v2.sh` bundles both `Inkling-2-Mini` and
+  `Muse-Glimmer-30B-FP8` smoke checks into one `gpu_1=1` (`h_rt=00:08:00`, `~0.02 pt`) job.
 
 ## Scheduler incidents
 

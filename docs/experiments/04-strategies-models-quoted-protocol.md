@@ -20,7 +20,7 @@ inside a record refer to the time and place it was written.
 - [E41](#e41) Reasoning effort and code quality on the first step (finished)
 - [E42](#e42) Strategy matrix under the quoted protocol on prg (`prg-matrix-quote`) (finished)
 - [E43](#e43) jpatch probe suite and seeded defects (finished)
-- [E44](#e44) Strategy matrix with two models (`tsubame-matrix-quote`) (result pending)
+- [E44](#e44) Strategy matrix with two models (`tsubame-matrix-quote`) (finished)
 - [E45](#e45) cronspec probe suite and seeded defects (finished)
 - [E46](#e46) txnledger `audit` checks and seeded defects (finished)
 - [E47](#e47) Quality profile over the existing TSUBAME chain runs (finished)
@@ -929,12 +929,12 @@ import an agent's own module names do not count (as for the other chains). crons
 
 <a id="e44"></a>
 
-## E44 · Strategy matrix with two models (`tsubame-matrix-quote`) — result pending
+## E44 · Strategy matrix with two models (`tsubame-matrix-quote`) — finished
 
-- **Status:** **result pending**: three GPU jobs submitted 2026-11-24 13:01, all `qw` at that time
-- **Host:** TSUBAME (node_q for the 27B, node_h for the 35B-A3B) · **Configs:** `tsubame-matrix-quote` ·
-  **Jobs:** 9541482 (CPU rehearsal, passed), 9542390, 9542392 (ended 2026-11-25), 9542393 (queued)
-- **Dates:** prepared 2026-11-23 23:56; rehearsal 2026-11-24 11:54–12:42; GPU jobs submitted 2026-11-24 13:01
+- **Status:** **finished** 2026-12-06 (27B half finished 2026-11-25; 35B-A3B TP=1 half finished 2026-12-01, 51 outage trials resumed and finished 2026-12-06); read and audited 2026-12-07/08
+- **Host:** TSUBAME (`node_q` for both models after `node_h` 9542393 was retired on 2026-11-29) · **Configs:** `tsubame-matrix-quote` ·
+  **Jobs:** 9541482 (CPU rehearsal, passed), 9542390, 9542392 (27B, ended 2026-11-25), 9542393 (35B-A3B `node_h`, cancelled after 128 h `qw`), 9618209/9618210 (fast-fail on `VLLM_PORT`), 9624345/9624346 (35B-A3B `node_q`, ended 2026-12-01), 9637259/9637261 (swapped before start), 9640495/9640496 (`resume2`, lock check), 9652166 (rehearsal), 9652438/9652439 (`resume3`, task-tree preflight), **9689599/9689600** (`resume3`, completed 2026-12-06)
+- **Dates:** prepared 2026-11-23 23:56; rehearsal 2026-11-24; 27B ran 2026-11-25; 35B-A3B completed 2026-12-06; analyzed 2026-12-07/08
 - **Heading in the original notes:** The strategy matrix with two models (prepared 2026-11-23, user OK
   "Yes, prepare it"; nothing submitted)
 
@@ -1251,7 +1251,7 @@ the 16 job dirs, then
 (`--stated-chains`: cronspec got its suite on 2026-11-24, after submission; it is shown in the
 tables and stays out of the four statements.)
 
-**Result pending.**
+**Result recorded below** in the [2026-12-08 E44 completion and result addendum](#e44-result-2026-12-08).
 
 > *Note, 2026-11-24 (analysis rule changed before any cell was read):* a run whose workspace download
 > failed after the verifier had run is left out of behaviours missed and tests and is counted in the

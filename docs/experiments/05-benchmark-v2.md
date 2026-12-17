@@ -8,10 +8,16 @@ in [part 4](04-strategies-models-quoted-protocol.md).
 Part of the [experiment log](README.md); the index there has one row per experiment. Records are
 appended and dated; a record is not rewritten after its run has been read.
 
-- [E50](#e50) Benchmark v2 brownfield suite: calibration on prg (`prg-v2-brown`) (running)
-- [E51](#e51) Matched hand-off pairs on prg (`prg-q3`) (queued behind E50)
+- [E50](#e50) Benchmark v2 brownfield suite: calibration on prg (`prg-v2-brown`) (finished 2026-12-05)
+- [E51](#e51) Matched hand-off pairs on prg (`prg-q3`) (finished 2026-12-05)
 - [E52](#e52) Benchmark v2 greenfield suite: the stored first steps (no new run; finished 2026-12-02)
-- [Towards the TSUBAME run of the v2 suites](#v2-tsubame-prep) (notes, 2026-12-02; no experiment yet)
+- [E53](#e53) Fixed-capacity retention replay on `ratelimit/hardening` (finished 2026-12-05)
+- [E54](#e54) Equal-budget two-attempt TDD versus two-attempt vanilla on `txnledger/audit` (finished 2026-12-08)
+- [E55](#e55) Unprivileged mutual cross-testing vs static blind selection across three tasks (`prg-crosstest-sampling`) (finished 2026-12-11)
+- [TSUBAME Benchmark v2 staging, rehearsal, & calibration pilot](#v2-tsubame-pilot) (finished 2026-12-13)
+- [E56](#e56) Organic two-generation TDD maintenance amortization (`prg-organic-amortization`) (finished 2026-12-13)
+- [E57](#e57) Benchmark v2 3-family confirmatory matrix on TSUBAME (`tsubame-v2`, `n=8`) (finished 2026-12-17)
+- [Towards the TSUBAME run of the v2 suites](#v2-tsubame-prep) (notes, 2026-12-02)
 
 <a id="e50"></a>
 
