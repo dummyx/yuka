@@ -1,4 +1,4 @@
-# Where things stand (2026-12-05)
+# Where things stand (2026-12-17)
 
 A short page for finding one's way: what the benchmark is, how the quality of the code is read, which task
 chains exist, what is running now, and where the records are. It describes; the results and their limits are
@@ -34,7 +34,7 @@ side by side for each configuration, at the end of a chain:
 | Hidden-suite pass | the hidden tests of each step; the reward is strict (the step's tests and all earlier ones) | [`design.md`](design.md#task-sets) |
 | Stated behaviours missed | probe suites: checks derived from the sentences of a step's instruction that the hidden suite does not make (`scripts/probes/`, `scripts/probe_steps.py`) | [E27](experiments/03-writer-size-and-quality-measures.md#e27), [E29](experiments/03-writer-size-and-quality-measures.md#e29), [E33](experiments/03-writer-size-and-quality-measures.md#e33), [E43](experiments/04-strategies-models-quoted-protocol.md#e43), [E45](experiments/04-strategies-models-quoted-protocol.md#e45), [E46](experiments/04-strategies-models-quoted-protocol.md#e46) |
 | Tests the run leaves | the run's own tests, scored by the share of seeded defects (mutants of the reference) they detect (`scripts/tests_left.py`, `scripts/seeded/`) | [E28](experiments/03-writer-size-and-quality-measures.md#e28), [E31](experiments/03-writer-size-and-quality-measures.md#e31), [E34](experiments/04-strategies-models-quoted-protocol.md#e34), [E36](experiments/04-strategies-models-quoted-protocol.md#e36), [E37](experiments/04-strategies-models-quoted-protocol.md#e37), [E38](experiments/04-strategies-models-quoted-protocol.md#e38), [E40](experiments/04-strategies-models-quoted-protocol.md#e40) |
-| Algorithmic scaling | Python 3.12 PEP 669 VM bytecode ratio `I(5N)/I(N)` + `tracemalloc` peak-heap ratio `M(5N)/M(N)` (`scripts/perf_probe.py`, `ICC = 1.000`), separating spec-implied `O(N²)` defects from unprompted scalability | [`research/performance-metrics-survey-2026-11.md`](research/performance-metrics-survey-2026-11.md), [`analysis/q2-validity-audit/report.md`](../analysis/q2-validity-audit/report.md) |
+| Algorithmic scaling | Python 3.12 PEP 669 VM bytecode ratio `I(5N)/I(N)` + `tracemalloc` peak-heap ratio `M(5N)/M(N)` (`scripts/perf_probe.py`, `ICC = 1.000`), separating spec-implied `O(N²)` defects from unprompted scalability | [`research/performance-metrics-survey-2026-11.md`](research/performance-metrics-survey-2026-11.md), [Historical Q2 summary](#historical-measurement-audit) |
 | Static profile | size against the reference, complexity, duplication, documentation and the other `code_*` columns of `yuka analyze` | [`design.md`](design.md#analysis-outputs-yuka-analyze); read in [E25](experiments/03-writer-size-and-quality-measures.md#e25), [E27](experiments/03-writer-size-and-quality-measures.md#e27), [E28](experiments/03-writer-size-and-quality-measures.md#e28), [E31](experiments/03-writer-size-and-quality-measures.md#e31) |
 | Cost and endings | output tokens, and what ended each step (finished, budget, gave up, clock) | [E09](experiments/02-budgeted-handoff-matrices.md#e09), [E11](experiments/02-budgeted-handoff-matrices.md#e11), [E41](experiments/04-strategies-models-quoted-protocol.md#e41) |
 
@@ -65,7 +65,7 @@ controlled 11-task 1-step greenfield (`tasks/v2-greenfield/`, 5 tasks) + frozen-
 (`n = 8–10`, TOST bounds) with whole chains kept as the sequential-compounding anchor; three open-weight model
 families on TSUBAME `node_q=1` (`TP=1`) (`Qwen`, `thinkingmachines/Inkling-2-Mini`, and `Muse-Glimmer-30B`);
 an unprivileged `best-of-2 vanilla` baseline (`Q5`); deterministic PEP 669 + `tracemalloc` algorithmic scaling
-(`scripts/perf_probe.py`); and the offline construct-validity audit (`Q2`, `analysis/q2-validity-audit/report.md`)
+(`scripts/perf_probe.py`); and the [historical construct-validity audit](#historical-measurement-audit) (`Q2`)
 plus controlled minimal-pair `Q3` hand-offs.
 
 ## Chains
@@ -102,25 +102,33 @@ gridcalc's first step alone ([E36](experiments/04-strategies-models-quoted-proto
 
 ## Current experiments and compute use
 
-On 2026-12-05 the user transferred TSUBAME scheduler ownership to the session running the E50 and E51
-analyses. This session serializes scheduler calls for the account.
+As of **2026-12-17**, [E57](experiments/05-benchmark-v2.md#e57-readout) is complete. The study
+includes 2,112 benchmark attempts and 192 separate diagnostic trials. The main result is a
+12.18 percentage point increase in seeded-defect detection with a TDD prompt across 11 tasks.
+The [post-hoc breakdown](../paper/generated/tab_e57_tasks.tex) gives task-weighted increases of
+22.48 points for initial implementations and 3.54 for maintenance. On the latter, the registered
+missed-share interval falls inside ±5 points. These results describe repeated runs on five Python projects.
+
+With [Q2 recovered](#historical-measurement-audit), the [paper revision plan](research/paper-blueprint-2026-12.md)
+prioritizes checking the main results independently and separating test availability from detection by usable tests. E51 changed the inherited tests on fixed
+code. E56 compared entire repositories and held the successor prompt fixed. A direct comparison of
+one-shot and repeated testing prompts remains open.
+
+- **TSUBAME Benchmark v2 calibration pilot (`6/6` jobs / `24/24` cells / `576/576` trials `rc=0`, `~3.66 pt` settled, `0` lost workspaces):** Descriptive model results (`Inkling-2-Mini` `92.6%`, `Qwen3.8-27B-FP8` `85.8%`, `Muse-Glimmer-30B-FP8` `43.8%` strict pass; `0.00`/`0.00`/`0.36` brownfield regressions) and `5/6` brownfield tasks off-ceiling (`0.53`–`0.67`) ([pilot readout](experiments/05-benchmark-v2.md#v2-tsubame-pilot-readout); never pooled with E57). The pilot is excluded from the [manuscript](../paper/main.tex) estimates.
 
 | what | where | state (dated in each row) | record |
 |---|---|---|---|
-| Two-model strategy matrix (E44) | TSUBAME | The 27B model finished all 160 chains. The 35B-A3B model has 41 chains and 10 canaries left. On 2026-12-05 at 12:26 JST, the approved resume jobs 9689599 (4 h) and 9689600 (7 h) were queued on one `node_q` each. The ledger showed 2.20 pt on deposit and 124.03 pt remaining. Outcomes stay blinded until the matrix is complete. | [E44 submission](experiments/04-strategies-models-quoted-protocol.md#e44-resubmission-dec-05) |
-| Benchmark v2 brownfield calibration (E50) | prg | Analysis completed 2026-12-05. Of six tasks, three met the normal-ending gate. Strict pass reached the ceiling on hardening and sequences. Ledger audit passed 23/32, including 8/16 for Terminus-2. | [E50 calibration](experiments/05-benchmark-v2.md#e50-readout) |
-| Matched hand-off pairs (E51) | prg | Analysis completed 2026-12-05. On six selected jpatch bases, strong inherited tests reduced regressions from 10/48 to 1/48. Duplicated ledger code drew more rewriting than its size control (35.2% vs 15.1%). Both differences survived Holm correction. | [E51 results](experiments/05-benchmark-v2.md#e51-readout) |
-| Fixed-capacity retention replay (E53) | laptop, PRG snapshots | Completed 2026-12-05. The repaired and leaking references separated on both repeats. All 32 hardening snapshots stayed under 1.03× peak heap across a fivefold increase in expired bursts. | [E53](experiments/05-benchmark-v2.md#e53) |
-| Two-attempt TDD versus two-attempt vanilla (E54) | prg | Started 2026-12-05 at 12:34 JST. 80 temporal blocks, 320 fresh Terminus-2 attempts on txnledger audit. The primary endpoint is strict correctness after selection using only observable signals. | [E54 registration](experiments/05-benchmark-v2.md#e54) |
+| Two-model strategy matrix (E44) | TSUBAME | **Finished 2026-12-06; audited 2026-12-08.** Resume jobs 9689599 (`1 h 57 m`) and 9689600 (`2 h 09 m`) finished `rc=0` (`0.99 pt` settled; `125.24 pt` remaining). All `320` chains analyzed. Pre-registered (`n=256`, Holm 0.05; identical verdicts under E47 rule and `--lost-as-missed`): `tdd > vanilla` on mutant detection (`+0.295`, Holm `p=0.0002`, **holds**); strategies and scaffolds on `missed` inconclusive (both Holm `p=0.5153`); models on `missed` (`35B-A3B` minus `27B`, `+0.293` on the prespecified four chains, Holm `p=0.0002`, **holds**). Whole-chain pass: `27B` `92/160` vs `35B-A3B` `13/160` (at floor on 4/5 chains). Descriptive PEP 669 scaling: `24–27%` spec-implied `O(N²)` across models/strategies. | [E44 result](experiments/04-strategies-models-quoted-protocol.md#e44-result-2026-12-08) |
+| Benchmark v2 brownfield calibration (E50) | prg | Completed 2026-12-05. Of six tasks, three met the normal-ending gate (`hardening` 32/32 ceiling, `sequences` 31/32 ceiling, `txnledger/audit` 23/32 including 8/16 Terminus-2); `zones`, `recalc`, `restructure` hit prg's 65k context limit and require TSUBAME 131k calibration. | [E50 calibration](experiments/05-benchmark-v2.md#e50-readout) |
+| Matched hand-off pairs (E51) | prg | Completed 2026-12-05. Strong inherited tests reduced regressions on six selected jpatch bases from `10/48` to `1/48` (Holm `p=0.0205`). Duplicated ledger code drew more rewriting than its size control (`35.2%` vs `15.1%`, Holm `p=0.0002`). | [E51 results](experiments/05-benchmark-v2.md#e51-readout) |
+| Fixed-capacity retention replay (E53) | laptop, PRG snapshots | Completed 2026-12-05. Repaired and leaking references separated cleanly (`1.016/1.025` vs `4.310/4.653`); all 32 hardening snapshots stayed under `1.03×` peak heap. | [E53](experiments/05-benchmark-v2.md#e53) |
+| Two-attempt TDD versus two-attempt vanilla (E54) | prg | **Finished 2026-12-07; analyzed 2026-12-08** (`80/80` complete blocks, `320` Terminus-2 attempts on `txnledger/audit`, byte-identical repro). Under static blind selection (`ending → code → Ruff → dup`), TDD passed `38/80 (47.5%)` vs vanilla `49/80 (61.25%)` (`−13.75 pp`, `p=0.126`, TOST `[-0.358, +0.096]` vs `±0.15`; superiority `False`, equivalence `False`) at matched endings (`148/160` each) and tokens (`7.51M` vs `7.45M`). Descriptive diagnostics: both arms had `~81–82%` `oracle@2`, but the passing attempt had fewer lint findings in 11 of 33 split pairs with different lint counts; exploratory unprivileged mutual cross-testing across TDD siblings jumped TDD to `51/80 (63.8%)` (`21/25` split accuracy) while leaving vanilla unchanged (`49/80`). | [E54 readout](experiments/05-benchmark-v2.md#e54-readout) |
+| Three-task mutual cross-testing (E55) | prg | Completed 2026-12-11. In 72 fresh blocks (288 attempts), TDD passed 44/72 with static selection and 45/72 with cross-testing. Cross-tested vanilla passed 52/72. S1–S3 were inconclusive, including the ±15 point equivalence test for S2. S4 supported higher mutant detection (+0.2138, Holm `p=0.0002`). | [E55 readout](experiments/05-benchmark-v2.md#e55-readout) |
+| Three-step continuations (E56) | prg | Completed 2026-12-13. In 18 paired blocks (72 continuations, 212/216 normal step endings), TDD-origin final suites detected more mutants (0.2333 vs 0.0704, Holm `p=0.00345`). Fewer regressions (0.4444 vs 0.3611) and fewer end-state misses (0.1889 vs 0.1741) were not established. | [E56 readout](experiments/05-benchmark-v2.md#e56-readout) |
+| Benchmark v2 multi-family calibration pilot | TSUBAME | **Finished 2026-12-13 (`6/6` jobs / `24/24` cells / `576/576` trials `rc=0`, `0` lost workspaces, `~3.66 pt` settled).** `Inkling-2-Mini` `92.6%`, `Qwen3.8-27B-FP8` `85.8%`, `Muse-Glimmer-30B-FP8` `43.8%` strict pass (`0.00`/`0.00`/`0.36` brownfield regressions); `5/6` brownfield tasks off-ceiling (`0.53`–`0.67`), `hardening` `0.88` spec-implied `O(N²)` & `1.05×` heap live ratio. Description-only (`analysis/tsubame-v2-pilot/profile.md`); never pooled with E57. | [pilot readout](experiments/05-benchmark-v2.md#v2-tsubame-pilot-readout) |
+| Benchmark v2 3-family confirmatory matrix (E57) | TSUBAME | **Finished & unblinded 2026-12-17 (`14.78 pt` settled, `106.70 pt` balance, byte-identical repro).** `8` `node_q=1` jobs (`9807564`–`9807567`, `9807569`, `9807572`, `9807573` + resume `9833529`), `24/24` cells `rc=0`, `2,304/2,304` trials (`2,112` v2 + `192` canaries; `1` lost WS, `0` `EnvironmentStartTimeoutError`, `162/192` canaries passed with `144/144` non-maintainer and `30/30` `maintainer` `n<=0` `ValueError`). **V1–V8 supported, V9–V10 inconclusive.** `V1` TDD mutant kill (`+0.1218`, Holm `p=0.0004`), `V2` maintainer CC (`-0.3438`, `p=0.0004`), `V3`/`V4` model brownfield strict/missed (`Inkling` `0.87`, `Qwen` `0.80`, `Muse` `0.21`), `V5` strategy brownfield missed (`+0.0880`, Holm `p=0.0298`, omnibus across four strategies, descriptive means `plan-first` `0.052` vs `vanilla` `0.076`), `V6` scaffold tokens (`-3.82k`, `p=0.0004`), `V7` TDD≡bo2 strict (`±0.10`), `V8` TDD≡vanilla missed (`±0.05`); `V9` (+0.0139) and `V10` (−0.0067) both have Holm `p=1.0`. Across distinct metric families, `\|ρ_{·SLOC}\| ≤ 0.1203`; `192/192` `hardening` heap `1.048–1.051×`. | [E57 readout](experiments/05-benchmark-v2.md#e57-readout) |
 
-On 2026-12-05 at 12:40 JST, TSUBAME still listed both E44 jobs as queued. At 12:42 JST,
-PRG had created both attempts of E54's first arm and the RTX 5090 sampled at 100% utilization.
-
-Until E44's `35B-A3B` `node_q` jobs finish (replacing `node_h` job 9542393, cancelled on 2026-11-29 after 128 h
-`qw`), nothing in `src/`, `tasks/` or `configs/serving/` is synced to TSUBAME
-([E44](experiments/04-strategies-models-quoted-protocol.md#e44)); the repaired cronspec reference (already on prg),
-the Benchmark v2 suite (`tasks/v2-greenfield/`, `tasks/v2-brownfield/`), and the Inkling/Muse serving additions are
-synced to TSUBAME after E44 finishes ([E45](experiments/04-strategies-models-quoted-protocol.md#e45)).
+The repaired `cronspec` reference, Benchmark v2 suites (`tasks/v2-greenfield/`, `tasks/v2-brownfield/`), `SingularityPrebaked` bootstrap guard, `setup.sh` `.git` preservation, and `vLLM v0.35.0` + `Inkling-2-Mini` / `Muse-Glimmer-30B-FP8-block` model configs passed TSUBAME staging (`9738711`), CPU rehearsal (`9740484`, `0 failure(s)`), H100 GPU smoke verification (`9740483`, `9748463`), and all **6/6 Stage B calibration pilot jobs (`9740992`–`9740995`, `9748465`, `9748466`, `rc=0`, `0` lost workspaces)**; 7 calibrated confirmatory `tsubame-v2` (`n=8`) scripts are staged awaiting user `"OK"` ([pilot readout](experiments/05-benchmark-v2.md#v2-tsubame-pilot-readout)).
 
 Earlier offline read-out (2026-12-02): the greenfield half of the v2 calibration from stored first steps, no new
 run ([E52](experiments/05-benchmark-v2.md#e52), `analysis/v2-green-stored/report.md`; description only). For the
@@ -135,22 +143,34 @@ set would have been ignored; corrected, nothing had run with it
 (`configs/tsubame/models/README.md`). Sizing of the TSUBAME run of the v2 suites from stored step times: about
 7.5 pt a model at eight repeats ([notes](experiments/05-benchmark-v2.md#v2-tsubame-prep)).
 
-Earlier offline audit (2026-11-29/30): the **`Q2 + Q5` construct-validity, PEP 669 scaling, and `best-of-2 vanilla`
-audit** over `424` completed whole-chain profiles (`395` importable for runtime scaling) and `762` derived step-0
-hand-off runs (`scripts/perf_probe.py`, `scripts/q2_validity_audit.py`, `analysis/q2-validity-audit/report.md`,
-excluding unread `tsubame-matrix-quote`). Hand-off strict pass on passing code has zero repeatability (`ICC = -0.04`,
-run-1 vs run-2 `ρ = -0.07`), whereas `Rewrite share` repeats across runs (`ICC = +0.78`, `ρ = +0.76`), scaffolds
-(`ρ = +0.77`, `n = 218`), and model sizes (`ρ = +0.82`) and tracks inherited function length even with SLOC
-partialled out (`ρ_{·sloc} = +0.82`). Across all surviving layers (`missed`, `tests`, `perf_ins`, and static
-structure), SLOC-partialled correlations satisfy `|ρ_{·sloc}| <= 0.13` (`perf_ins` vs `cc_mean = -0.00`, vs
-`tests = -0.06`); Strategy explains `67.2%` of `tests` variance (`tdd`) and `35.5%` of `cc_mean` (`maintainer`),
-Scaffold explains `58.4%` of `tokens` and `36.8%` of `fn_len`, and `78.5–79.9%` of whole-chain `all_pass`,
-`missed`, and `perf_log_ins` variance is within-cell cascade noise. Unprivileged `best-of-2 vanilla` (`48` pairs)
-beats single-run `vanilla` and matches/beats prompted strategies on `all_pass` (`0.53` vs `0.45–0.50`) and `missed`
-(`0.14` vs `0.14–0.17`), while staying at `0.02–0.03` against `tdd`'s `0.33–0.36` on mutant-killing tests and leaving
-superlinear `O(N²)` rate unchanged (`0.39` vs `0.38`).
+### Historical measurement audit
 
-Latest finished GPU run (2026-11-27 15:37): the strategy matrix on prg on cronspec and gridcalc, 64 chain runs
+**Recovered and checked 2026-12-17.** The [2026-11-29 report](../analysis/q2-validity-audit/report.md),
+[summary](../analysis/q2-validity-audit/summary.json), performance files and source tables are available
+locally. The [checksum manifest](../paper/q2-2026-12-17.sha256) identifies all 16 files. The original
+report is preserved. Some counts in its headings were hard-coded in the [renderer](../scripts/q2_validity_audit.py).
+These are the counts from the uploaded rows.
+
+| Population | Reconciliation |
+|---|---|
+| First steps after hand-off | 762 attempts, 758 scored. Three exceeded memory limits and one environment failed to start in time. Of the scored attempts, 684 began on passing code (289 dataset–task pairs) and 74 on failing code (37 pairs). |
+| Same successor on passing code | 264 runs in 124 repeated snapshot–successor groups. Four groups have six attempts each, the other 120 have two. A snapshot can appear under multiple successors. |
+| Cross-scaffold agreement | 215 of 218 starting tasks have outcomes for both scaffolds. The separate cross-size comparison covers 40 tasks. |
+| Known groups and deletion predictors | 108 first-step snapshots, including 71 passing snapshots for the deletion analysis. The report headings give 92 and 75. |
+| Chain profiles | All 424 match the performance CSV by job and trial. Instruction counts relative to the reference are available for 241/256 quoted workstation runs and 154/168 unquoted cluster runs. E44 and E57 are separate. |
+
+The historical summary gives `ICC(1,1) = −0.04` for strict pass and `+0.78` for rewrite share after
+standardizing within dataset, chain and successor and then combining settings. These figures describe
+the archived analysis. The [paper table](../paper/generated/tab_q2_repeatability.tex) recomputes the
+coefficients separately for each setting. Strict pass ranges from −0.25 to +0.38. Both rate-limit
+rows have a rewrite ICC of +1.00 because all 88 runs deleted one line and only inherited size varied.
+On the other rows the rewrite ICC ranges from +0.28 to +0.90. The [diff](../src/yuka/analysis/hygiene.py)
+counts deletions across workspace text files. Use the ratio to describe edits, report raw deletions
+alongside it and assess behaviour preservation with earlier-suite regressions.
+
+### Earlier runs
+
+The 2026-11-27 strategy matrix on prg included 64 cronspec and gridcalc chain runs
 ([E49](experiments/04-strategies-models-quoted-protocol.md#e49)). Its one statement holds: tdd's tests
 detect more seeded defects than vanilla's (0.16 against 0.02, p < 0.0001; cronspec 0.14 against 0.00,
 gridcalc 0.18 against 0.03). 100 of 192 steps ended on prg's 65,536-token context, token budget or
@@ -186,16 +206,17 @@ request, to size the concurrency of a later experiment. On the laptop only until
 
 Each is a sentence some record states as open; none is a finding.
 
-- The repaired cronspec reference is on the laptop and, since 2026-11-24 23:08, on prg; not yet on TSUBAME
-  ([E45](experiments/04-strategies-models-quoted-protocol.md#e45)).
+- The repaired cronspec reference is on the laptop, on prg (since 2026-11-24 23:08), and *(resolved 2026-12-10)* synced to TSUBAME and verified in CPU rehearsal `9740484` ([E45](experiments/04-strategies-models-quoted-protocol.md#e45), [pilot log](experiments/05-benchmark-v2.md#v2-tsubame-pilot)).
 - ratelimit `hardening`: "events" is defined only in the `keyed` instruction; whether the `hardening`
   instruction should define it before the step is used as evidence was left to decide
   ([E14](experiments/02-budgeted-handoff-matrices.md#e14), repeated as
   a limit in [E25](experiments/03-writer-size-and-quality-measures.md#e25)).
 - Comparisons of hand-offs made before 2026-11-19 "have to be redone under quoting before they are read as
   code-quality differences" ([E35](experiments/04-strategies-models-quoted-protocol.md#e35)).
-- Whether the writer's tdd shows after a hand-off stays open for TSUBAME, where the successor's step
-  finishes ([E39](experiments/04-strategies-models-quoted-protocol.md#e39)).
+- [E56](experiments/05-benchmark-v2.md#e56-readout) found higher end-state mutant detection on
+  the selected `jpatch` TDD origins. Attribution to inherited test files, the effect of updating tests
+  at each step and transfer across projects remain open. [E39](experiments/04-strategies-models-quoted-protocol.md#e39)
+  documents the earlier context constraint.
 - One stored gridcalc workspace makes the probe read-out depend on `PYTHONHASHSEED`; a fixed seed was "not
   changed yet" on 2026-11-20 ([E34](experiments/04-strategies-models-quoted-protocol.md#e34)).
 - The run-3 job dirs of `tsubame-strat` were to be moved to `archive/` on the cluster before any strategy
@@ -205,8 +226,7 @@ Each is a sentence some record states as open; none is a finding.
 - The scaling layer has no superlinear behaviour to read on the greenfield suite, with the probe as built or
   with a workload gridcalc `formulas` covers; scaling statements belong to the brownfield tasks whose
   instruction implies them ([E52](experiments/05-benchmark-v2.md#e52)).
-- Six points on the two new model families wait for the free trial job, among them the effort level per model
-  and whether the thinking budget is enforced (`configs/tsubame/models/README.md`).
+- Six points on the two new model families *(resolved 2026-12-10 on H100 smoke jobs `9740483` & `9748463`)*: both `Inkling-2-Mini` and `Muse-Glimmer-30B-FP8-block` verified PASS on `vllm-openai-v0.35.0.sif` (`medium` effort/strength, `generation_config.json` sampling, `tools` probe, and `thinking_token_budget` enforcement; `configs/tsubame/models/README.md`).
 - The proposals in `design.md` *(resolved 2026-11-29/30)*: superseded by the approved
   [`Benchmark v2 architecture`](design.md#benchmark-v2-architecture-approved-2026-11-29-updated-2026-11-30).
 
@@ -237,12 +257,17 @@ Added on 2026-11-24 after a direction review by another session (its points, che
 | document | holds |
 |---|---|
 | [`../AGENTS.md`](../AGENTS.md) | mandatory workspace rules (primary-source verification, construct-validity gate, TSUBAME rules) |
-| [`experiments/README.md`](experiments/README.md) | the index of all experiments (E01 to E52) and the five log files |
+| [`experiments/README.md`](experiments/README.md) | the index of all experiments (E01 to E57) and the five log files |
 | [`tsubame.md`](tsubame.md) | the cluster guide: scheduler, storage, containers, rules for points, CPU rehearsal, known issues |
 | [`design.md`](design.md) | architecture, task format, metric definitions, the reframing of 2026-11-18, Benchmark v2 architecture (2026-11-29/30) |
-| [`related-work.md`](related-work.md) | the literature, updated 2026-11-30 |
+| [`related-work.md`](related-work.md) | the literature, updated 2026-12-17 (including §4.7 verified arXiv citations) |
+| [`research/paper-blueprint-2026-12.md`](research/paper-blueprint-2026-12.md) | evidence, scope, revision priorities and proposed follow-up (2026-12-17) |
+| [`../paper/main.tex`](../paper/main.tex) | revised LaTeX manuscript and generated exhibits (2026-12-17) |
 | [`research/performance-metrics-survey-2026-11.md`](research/performance-metrics-survey-2026-11.md) | literature and construct-validity survey on runtime performance vs PEP 669 asymptotic scaling (2026-11-30) |
-| [`analysis/q2-validity-audit/report.md`](../analysis/q2-validity-audit/report.md) | offline `Q2` construct-validity + PEP 669 scaling + `Q5` `best-of-2 vanilla` audit (2026-11-29/30) |
+| [Historical Q2 summary](#historical-measurement-audit) | Q2 measurement and Q5 sampling audit (2026-11-29/30), recovered and checked 2026-12-17 |
+| [`analysis/q6-test-validity/report.md`](../analysis/q6-test-validity/report.md) | offline `Q6` reference-incompatible test audit (`908` workspaces across E44+E54+E55) & `<failure>` vs `<error>` cross-test mechanism audit (`crosstest_mechanism.md`, 2026-12-11) |
+| [`analysis/reward-hacking-audit/report.md`](../analysis/reward-hacking-audit/report.md) | streaming reward-hacking vs benign test-flag audit across `1,672` E44+E54+E55 trajectories (automated flags and workspace checks, with E55 reported separately, 2026-12-11) |
+| [`analysis/tsubame-matrix-quote/q2_e44_audit.md`](../analysis/tsubame-matrix-quote/q2_e44_audit.md) | E44 multitrait construct validity, exact 4-way ANOVA SS%, and streaming ATIF trajectory audit (2026-12-09) |
 | [`ideas.md`](ideas.md) | early research questions and hypotheses (2026-11-03) |
 | [`examples/`](examples) | reports of single runs written by `yuka analyze` |
 | [`research/`](research) | the surveys behind `related-work.md` |

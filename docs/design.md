@@ -1,9 +1,9 @@
 # Yuka design
 
-> **Reading guide (updated 2026-11-30).** This file was written in stages and keeps what was stated at each
+> **Reading guide (updated 2026-12-17).** This file was written in stages and keeps what was stated at each
 > stage. The current reading of the project is in "Reframing (2026-11-18)" and "Benchmark v2 architecture
 > (approved 2026-11-29, updated 2026-11-30)" below: ways of using coding agents are judged by the overall quality
-> of the code they produce, read on validated orthogonal layers, with controlled 1-step greenfield + brownfield
+> of the code they produce, reported separately for each outcome, with controlled 1-step greenfield + brownfield
 > tasks as the primary benchmark and whole-chain rollouts as the sequential-compounding anchor. Sections written
 > under the earlier hand-off framing are marked and kept as the record of what was stated before the data.
 > What is running, the chains and the layers: [`status.md`](status.md). Results: the
@@ -508,7 +508,7 @@ Not in the set: the hand-off pass rate as a score of a code base (fails repeatab
 holistic LLM-judge score (moderate agreement with engineers, favours its own family, moves
 with surface style; a judge is acceptable only for a narrow labelled property such as
 contract drift, from a third model family, with repeats), and any weighted sum. *Reason for
-no composite:* the dimensions are close to independent (correctness against static
+no composite:* some dimensions have weak observed associations (correctness against static
 attributes r = 0.075; duplication grows while pass rates stay flat; clean and messy code
 pass equally often), every composite with an outcome test has failed it or reduced to size,
 and the benchmarks that report quality keep the dimensions apart or gate one on another. If
@@ -719,16 +719,18 @@ this section once the user agrees; until then it stands.
 
 Adopted on 2026-11-29 after `node_h` queue starvation (`128 h` on job `9542393`), the literature updates in
 [`related-work.md`](related-work.md) and [`research/performance-metrics-survey-2026-11.md`](research/performance-metrics-survey-2026-11.md),
-and the offline construct-validity audit in [`analysis/q2-validity-audit/report.md`](../../analysis/q2-validity-audit/report.md)
+and the offline construct-validity audit in [`analysis/q2-validity-audit/report.md`](../analysis/q2-validity-audit/report.md)
 (`scripts/q2_validity_audit.py`). Refined on 2026-11-30 to keep strictly validated, high-academic-value
 components and drop non-essential infrastructure detours. Earlier sections above stay as written for
 historical traceability.
 
 ### 1. Primary benchmark: controlled 1-step greenfield + frozen-reference brownfield suite
 
-Whole-chain 3–4-step rollouts concentrate **78.5–79.9%** of within-chain correctness and asymptotic-scaling variance
-(`all_pass`, `missed`, and `perf_log_ins` across `424` completed chain runs) inside within-cell cascade noise,
-confound later-step quality with whether step 1 passed, and restrict cell sample sizes to `n = 4`. Benchmark v2
+In a whole-chain rollout an earlier failure can change the starting point for later steps.
+The [historical audit](status.md#historical-measurement-audit) found substantial variation within
+configurations. Its variance decomposition cannot isolate the contribution of cascading failures.
+The performance column in that analysis measures instruction count relative to the reference at
+the larger input size. Benchmark v2
 separates single-step code generation/maintenance from multi-step compounding (built and verified `11/11 PASS` via
 `scripts/build_v2_suite.py` and `tests/test_v2_suite_and_perf.py`):
 
@@ -767,26 +769,31 @@ separates single-step code generation/maintenance from multi-step compounding (b
   only runtime-observable signals (`normal step completion → non-empty workspace → fewer Ruff lint violations →
   lower duplication`), summing both attempts' output tokens.
 
-### 3. Validated quality profile & causal hand-off audit (`Q1`, `Q2`, `Q3`)
+### 3. Quality measures and controlled hand-offs (`Q1`, `Q2`, `Q3`)
 
-Empirically established on `424` chain runs (`395` importable for runtime scaling) and `762` hand-off runs
-(`analysis/q2-validity-audit/report.md`):
+The [Q2 archive](status.md#historical-measurement-audit) was recovered on 2026-12-17.
+Of 762 attempts, 758 had scores. The [repeatability table](../paper/generated/tab_q2_repeatability.tex)
+uses 264 runs in 124 groups on initially passing code and separates successor configurations.
+On the rate-limit task every successor deleted one line, so inherited size alone determined rewrite
+share. Report deletions alongside the ratio. Small size-adjusted correlations between outcomes
+support separate reporting and cannot establish independence.
 
-- **Dropped:** hand-off `pass` rate as a score of passing code (`ICC(1,1) = -0.04`, run-1 vs run-2 `ρ = -0.07`),
+- **Dropped:** hand-off `pass` rate as a score of passing code (descriptive ICCs from −0.25 to +0.38),
   raw cross-machine wall-clock speedups (`arXiv:2607.01211`: `92%` replay failure on `SWE-Perf`), raw test counts,
-  and any single composite score (SLOC-partialled correlations across all surviving layers satisfy `|ρ_{·sloc}| <= 0.13`).
+  and any single composite score.
 - **Retained profile layers:** (1) strict hidden-suite pass (gate), (2) spec-probe behaviours missed (`missed`),
   (3) reference-validated defect-mutant kill share (`tests`), (4) deterministic **algorithmic scaling**
   (`scripts/perf_probe.py`: Python 3.12 PEP 669 VM bytecode ratio `I(5N)/I(N)` + `tracemalloc` peak-heap ratio
-  `M(5N)/M(N)`, `ICC = 1.000`, `ρ_{·sloc}` vs `cc_mean = -0.00`, separating spec-implied `O(N²)` defects from
+  `M(5N)/M(N)`, `ICC = 1.000`, separating spec-implied scaling defects from
   unprompted scalability), (5) size-adjusted static profile (`sloc`, `function_length_mean`, `cc_mean`,
-  `duplication_ratio`, `ruff_violations`), (6) brownfield `Rewrite share` (`ICC(1,1) = +0.78`, cross-scaffold
-  `ρ = +0.77`, SLOC-partialled `ρ_{·sloc}` with `function_length_mean = +0.82`) and earlier-suite regression, and
+  `duplication_ratio`, `ruff_violations`), (6) brownfield rewrite share for edit volume and earlier-suite
+  regression for behaviour preservation, and
   (7) total output tokens and abnormal step endings.
-- **Causal hand-off follow-up (`Q3`/`H3`):** matched minimal-pair step-1 → step-2 hand-offs varying one controlled
-  property (clean reference vs seeded latent defect vs structural bloat vs `tdd` high-mutant-score test suite vs
-  `vanilla` minimal suite) to test which predecessor artifacts causally reduce successor regressions, defect
-  survival, or `Rewrite`.
+- **Maintenance outcomes.** [E51](experiments/05-benchmark-v2.md#e51-readout) varies the inherited
+  suite on fixed code and separately varies duplication against a size control.
+  [E56](experiments/05-benchmark-v2.md#e56-readout) compares 18 pairs of complete agent-generated
+  starting states with vanilla successors. Its final mutation score cannot identify which inherited
+  tests contributed. Repeated testing prompts for successors remain an open intervention.
 
 ### 4. Operational serving rules
 

@@ -276,7 +276,7 @@ uv run yuka tasks materialize tasks/derived/pilot --out build/tasks/derived-pilo
 
 The centre publishes rules that every AI agent acting on TSUBAME4 for a user must follow, and asks users to
 hand them to their agents: "8. Use of TSUBAME by AI Agents",
-https://www.t4.cii.isct.ac.jp/docs/handbook.ja/ai_policy/ (authoritative) and
+https://www.t4.cii.isct.ac.jp/docs/handbook.ja/ai_policy/ (authoritative, checked live 2026-12-17) and
 https://www.t4.cii.isct.ac.jp/docs/handbook.en/ai_policy/. Both were read in full on **2026-12-01 19:10 JST**, and
 the two versions say the same thing. Below is a summary, not a copy. The policy says it can change, so
 **an agent must read the live page again before doing TSUBAME work if 24 h have passed since the last
@@ -428,12 +428,12 @@ Collected from the records on 2026-11-24; each line is a figure some record stat
 | 2026-11-24 11:54 | 0.02 deducted for rehearsal 9541482, balance 134.89 (job 9500086 had settled at 0.57 pt) | [E44](experiments/04-strategies-models-quoted-protocol.md#e44) |
 | 2026-11-24 13:01 | 9.00 deducted for jobs 9542390, 9542392 and 9542393, balance 125.89 | [E44](experiments/04-strategies-models-quoted-protocol.md#e44) |
 | 2026-11-30 08:38 | 3.60 deposit still settling from cancelled 9542393; jobs 9542390/9542392 settled at 4.41 pt and fast-fail 9618209/9618210 at 0.65 pt; balance 126.23 (~129.83 effective) | [E44](experiments/04-strategies-models-quoted-protocol.md#e44) |
+| 2026-12-08 (2026-12-09 01:08 JST) | 0.00 deposit, **125.24 pt balance**; E44 resume jobs 9689599 (1 h 57 m) and 9689600 (2 h 09 m) settled at 0.99 pt total; queue empty | [E44 result](experiments/04-strategies-models-quoted-protocol.md#e44-result-2026-12-08) |
+| 2026-12-17 (10:19 JST) | 0.00 deposit, **106.70 pt balance**; v2 pilot (`9740992`–`9740995`, `9748465`, `9748466`) settled at `~3.66 pt` (`121.48 pt` balance), and E57 (`9807564`–`9807567`, `9807569`, `9807572`, `9807573` + resume `9833529`) settled at **`14.78 pt`** (`14.39 + 0.39 pt`); queue empty, `$HOME` `105/125 GB` | [E57 readout](experiments/05-benchmark-v2.md#e57-readout) |
 
 ## Checks before spending points: the CPU rehearsal
 
-On 2026-12-05 at 12:26 JST, jobs 9689599 and 9689600 held 2.20 group points with a balance
-of 124.03. They resume E44 on the restored task tree. Preserve that tree until both jobs
-finish. [Submission and resource requests](experiments/04-strategies-models-quoted-protocol.md#e44-resubmission-dec-05)
+On 2026-12-17 [E57](experiments/05-benchmark-v2.md#e57-readout) completed, including 20-trial resume job `9833529`. The recorded balance was `106.70 pt` with a `0.00 pt` deposit. The in-flight task-tree freeze was lifted. Of 2,304 trials, 2,112 were benchmark attempts and 192 were diagnostic checks. Completion of the jobs does not imply every outcome was observed. See the [paper's analysis populations](../paper/main.tex).
 
 ```bash
 qsub scripts/tsubame/job_gpu_trial.sh                      # free trial run (user submits it; agents must pass -g): H100 visible inside the vLLM SIF

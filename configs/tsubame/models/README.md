@@ -1,7 +1,6 @@
-# Model environments for TSUBAME runs (updated 2026-12-05)
+# Model environments for TSUBAME runs (updated 2026-12-17)
 
-The active E44 resumes use the previously verified `qwen3.6-35b-a3b-tp1.env` profile.
-Both jobs were queued on 2026-12-05 at 12:26 JST. [E44 submission](../../../docs/experiments/04-strategies-models-quoted-protocol.md#e44-resubmission-dec-05)
+E44 completed cleanly on 2026-12-06 (`qwen3.8-27b-fp8-rmed` and `qwen3.6-35b-a3b-tp1`; [E44 result](../../../docs/experiments/04-strategies-models-quoted-protocol.md#e44-result-2026-12-08)). [E57](../../../docs/experiments/05-benchmark-v2.md#e57-readout) finished on 2026-12-17 with three deployed configurations on `node_q=1` (`TP=1`) — `Qwen3.8-27B-FP8`, `thinkingmachines/Inkling-2-Mini` and `RedHatAI/Muse-Glimmer-30B-FP8-block`. Model contrasts include differences in deployed precision and configuration. The [paper plan](../../../docs/research/paper-blueprint-2026-12.md) documents their scope.
 
 One file per model, sourced by `scripts/tsubame/job_harbor.sh` after `configs/tsubame.env`
 (select the model file with `yuka tsubame plan --model-env`). They set the Hugging Face id,

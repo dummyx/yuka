@@ -16,8 +16,10 @@ via Harbor's Singularity/Apptainer backend.
 * [`docs/status.md`](docs/status.md) – where things stand: layers, chains, Benchmark v2 suite, what is running, open points
 * [`docs/experiments/`](docs/experiments/README.md) – the experiment log, one section per experiment,
   with an index
-* [`docs/design.md`](docs/design.md) – architecture, task format, metric definitions, Benchmark v2 architecture (updated 2026-11-30)
-* [`docs/related-work.md`](docs/related-work.md) – what the latest benchmarks and evaluation papers do (updated 2026-11-30)
+* [`docs/design.md`](docs/design.md) – architecture, task format, metric definitions, Benchmark v2 architecture (updated 2026-12-17)
+* [`docs/related-work.md`](docs/related-work.md) – what the latest benchmarks and evaluation papers do (updated 2026-12-17)
+* [`docs/research/paper-blueprint-2026-12.md`](docs/research/paper-blueprint-2026-12.md) – evidence, limitations and prioritized submission plan (updated 2026-12-17)
+* [`paper/main.tex`](paper/main.tex) – LaTeX manuscript and exhibit generator (`scripts/build_paper_exhibits.py`, 2026-12-17)
 * [`docs/ideas.md`](docs/ideas.md) – early research questions and extensions (2026-11-03)
 * [`docs/tsubame.md`](docs/tsubame.md) – HPC runbook (cluster guide); `docs/research/` – the underlying surveys;
   `docs/examples/` – reports of single runs
@@ -79,14 +81,16 @@ open analysis/pilot/report.md
 | code quality | workspace snapshot after each step | cyclomatic and cognitive complexity, maintainability index, Halstead, duplication, cohesion (LCOM4), coupling (fan-in/out, import cycles), defensive density, naming, magic numbers, docstring/annotation coverage, test assertion density, smells, Bandit/Ruff, dependencies, distance from the reference solution (line similarity, size ratio, public-API recall/drift) |
 | change hygiene | snapshot vs. the state the agent started from | diff size, scratch files, baseline tests modified, dependency drift, self-churn |
 | trajectory | Harbor ATIF | steps, tool mix, exploration before editing, edit/test cycles, rework, loops, errors, tokens, time, test-gaming and destructive commands, overclaiming |
-| maintainability | derived (hand-off) tasks | `Rewrite` (`hyg_lines_deleted / inherited_sloc`, `ICC = +0.78`) and earlier-suite regression; `Maint(P→S)` pass rate on passing code has `ICC = -0.04` (`analysis/q2-validity-audit/report.md`) and is kept only as a bound |
+| hand-offs | derived tasks on inherited code | Earlier-suite regression measures preservation. Rewrite share (`hyg_lines_deleted / inherited_sloc`) describes edits and can vary with inherited size alone. We avoid scoring a passing codebase by one successor's strict pass. |
 | stated behaviours missed | probe suites per chain step (`scripts/probes/`) | failed checks grouped into behaviours, on code whose hidden suites pass or not |
 | tests left | the run's own tests against seeded defects (`scripts/tests_left.py`, `scripts/seeded/`) | share of defect mutants of the reference the tests detect; tests valid on the reference |
 | algorithmic scaling | Python 3.12 PEP 669 VM instruction + `tracemalloc` probes (`scripts/perf_probe.py`) | deterministic `I(5N)/I(N)` bytecode instruction ratio and `M(5N)/M(N)` peak-heap ratio (`ICC = 1.000`), separating spec-implied `O(N²)` defects from unprompted scalability |
 
 The first five rows are computed by `yuka analyze`; the last three were added in November 2026 and are
-read by separate scripts. Construct-validity checks across `424` chain runs and `762` hand-off runs are
-in [`analysis/q2-validity-audit/report.md`](analysis/q2-validity-audit/report.md).
+read by separate scripts. The [Q2 audit](docs/status.md#historical-measurement-audit) covered 424 chain
+profiles and 762 hand-off attempts. Of the 758 scored hand-offs, 264 contributed to the
+[repeatability analysis on initially passing code](paper/generated/tab_q2_repeatability.tex)
+(checked 2026-12-17).
 
 ## Agent tooling (APM)
 
@@ -115,12 +119,32 @@ See `docs/design.md#repository-map`. Tests: `uv run pytest`.
 
 ## Status
 
-As of 2026-12-05 the E44 resumes are queued on TSUBAME, and PRG is running a fresh,
-equal-budget test of TDD against best-of-two vanilla on a ledger maintenance request.
-The completed brownfield calibration and controlled hand-offs are recorded in
-[the project status](docs/status.md) and [the Benchmark v2 notebook](docs/experiments/05-benchmark-v2.md).
-Every experiment since 2026-10-28, with an index (date, config, host, job ids, status, outcome):
-[`docs/experiments/README.md`](docs/experiments/README.md).
+### Research findings and next steps · 2026-12-17
+
+The [paper](paper/main.tex) asks when better agent-written tests lead to better software.
+The [submission plan](docs/research/paper-blueprint-2026-12.md) maps each claim to the evidence,
+lists the checks still needed and outlines a direct follow-up on test maintenance.
+
+- **Test quality and correctness.** [E57](docs/experiments/05-benchmark-v2.md#e57-readout) covered
+  2,112 attempts on 11 Python tasks from five projects, plus 192 separate diagnostic runs.
+  A TDD prompt raised seeded-defect detection by 12.18 percentage points across all tasks.
+  On six maintenance tasks it changed the share of specified behaviours missed by −1.09 points
+  (95% interval −2.69 to +0.43, within the registered ±5 points). The
+  [post-hoc task breakdown](paper/generated/tab_e57_tasks.tex) shows smaller average detection gains
+  on maintenance tasks (+3.54 points) than on initial implementations (+22.48). Task mix and mutant sets differ.
+- **Choosing between two attempts.** In [E55](docs/experiments/05-benchmark-v2.md#e55-readout)
+  TDD passed 44/72 times with static selection and 45/72 with mutual cross-testing.
+  Neither E55 nor E57 established superiority over the respective two-attempt vanilla baseline.
+  These comparisons leave equivalence unresolved.
+- **Later maintenance.** In [E51](docs/experiments/05-benchmark-v2.md#e51-readout), supplying
+  strong suites reduced regressions from 10/48 to 1/48 on six selected JSON patch bases.
+  [E56](docs/experiments/05-benchmark-v2.md#e56-readout) followed 18 initially passing pairs
+  through three changes with vanilla successors. The final suites from TDD origins detected
+  more seeded defects. A reduction in regressions was not established. Continuous testing remains untested.
+
+[Project status](docs/status.md) and the [experiment index](docs/experiments/README.md) retain the
+execution records. The [paper build instructions](docs/research/paper-blueprint-2026-12.md#local-verification-and-source-record)
+distinguish the saved exhibits from the local analysis files required to regenerate them.
 
 Task sets (updated 2026-11-30):
 - **Whole chains (`tasks/chains/`):** five Python chains (`ratelimit`, `txnledger`, `jpatch`, `gridcalc`,

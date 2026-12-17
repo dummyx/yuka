@@ -1,9 +1,15 @@
-# Related work (literature reviewed 2026-11-30)
+# Related work (updated 2026-12-17)
 
-**Yuka evidence updated 2026-12-05.** For comparisons involving inherited tests, Yuka now
-has a within-codebase experiment on six previously regression-prone `jpatch` implementations.
-It measures regression of earlier behaviour separately from detection of new faults.
-The two endpoints support different conclusions. [E51 experiment and scope](experiments/05-benchmark-v2.md#e51-readout)
+The [paper plan](research/paper-blueprint-2026-12.md#local-verification-and-source-record) lists the
+primary sources checked on 2026-12-17 for the revised manuscript. Earlier survey dates below apply to
+the broader literature notes.
+
+**Yuka evidence updated 2026-12-09.** Added 11 primary-source arXiv papers verified live via the arXiv API on
+2026-12-09 (§4.7) covering process-requirement adherence, agent skill effectiveness, specification-driven
+confirmation bias, and test-based / best-of-N candidate selection (CodeT, MBR-EXEC, Agentless, TCG, GRACE,
+turn-level best-of-N, rubric critics). Also updated Yuka's own cross-references for E44 (`tsubame-matrix-quote`),
+E54 (`prg-audit-sampling`), E55 (`prg-crosstest-sampling`), and the `Q6` reference-incompatible test audit. Earlier E51 within-codebase inherited-test evidence remains at
+[E51 experiment and scope](experiments/05-benchmark-v2.md#e51-readout).
 
 Synthesised from three fresh surveys in `docs/research/` (benchmarks landscape; code-quality
 and trajectory metrics; TSUBAME execution) and from the September 2026 landscape note of
@@ -128,6 +134,22 @@ small models narrow solvability gaps on terminal tasks under repeated sampling w
 verification and calibration gap persists (Suvarna, Desai & Elgohary, 2610.39006); and
 autonomous TDD workflows can add untested implementation complexity compared with
 human-collaborative TDD (Mock & Russo, 2607.22406; cf. Rafique & Mišić 2013 on human TDD).
+Three December 2026 empirical studies directly reinforce Yuka's strategy and trajectory findings:
+*Coding Agents (Don't) Adhere to Process Requirements* (Ling et al., 2612.12229, 8 Dec 2026;
+771 requirements across 4 models in mini-SWE-agent on 100 SWE-bench Pro tasks) measures
+`38.4%–52.5%` explicit adherence vs `28.2%–42.4%` when requirements are removed; *What Makes
+an Agent Skill Effective?* (Pasha et al., 2612.12725, 8 Dec 2026; 1,728 runs in Claude Code)
+shows procedural skills lift SWE-bench Lite (`30.6% → 88.9%` for Haiku 4.5) mainly via localization while
+having no detectable pass-rate difference on the purpose-built repositories where the package was known
+([Pasha et al.](https://arxiv.org/abs/2612.12725), checked 2026-12-17). In Yuka's [E44 audit](../analysis/tsubame-matrix-quote/q2_e44_audit.md)
+the TDD prompt changed test-running behaviour. The four-strategy test on missed behaviours was
+inconclusive. [Spec2Repo](https://arxiv.org/abs/2612.13254) (Xiao et al., checked 2026-12-17)
+reports that the best model satisfied 73.2% of capabilities and resolved 8.7% of problems.
+The authors describe how self-written tests can reflect the same interpretation as the code.
+In Yuka's E54 audit,
+72/73 failing TDD attempts with tests passed all of their own tests. That observation alone cannot
+distinguish missing coverage from a shared misunderstanding. Relatedly, Tang et al. (2612.11660, 7 Dec 2026) probe
+how past-trajectory customization alters agent behaviour.
 
 ## 2. Measuring the quality of agent-written code: the measures and their validity
 
@@ -156,7 +178,7 @@ code by another agent (section 4) is one family of measures in this map, not the
 
 ### 2.2 What the validity evidence adds up to
 
-* **No single measure stands for "quality", and the dimensions are close to independent.**
+* **Quality measures can have weak correlations and different interpretations.**
   Correctness against static attributes: r = 0.075 (2608.22529). Duplication grows while
   pass rates stay flat (RepoReuse). Clean and messy code pass equally often and differ in
   cost (2605.20049). Composite scores have a poor record: the Maintainability Index failed its
@@ -174,11 +196,10 @@ code by another agent (section 4) is one family of measures in this map, not the
   benchmarks through classical construct-validity theory (Cronbach & Meehl 1955; Campbell &
   Fiske 1959), Berndt, Ralph, Bach & Baltes (2611.05665, 3 Nov 2026) show that broad coding
   constructs are operationalised with narrow pass-rate metrics and inconsistent confounder
-  reporting. For code quality the corresponding empirical checks
-  (does the measure repeat on the same code, agree with a different measure of the same
-  thing, and separate code known to differ) have been run for none of the measures above on
-  agent-written repositories outside Yuka ([`analysis/q2-validity-audit/report.md`](../../analysis/q2-validity-audit/report.md));
-  MaintainBench comes closest by comparing its read-outs with each other.
+  reporting. Yuka's [recovered audit](status.md#historical-measurement-audit) (checked 2026-12-17)
+  examined repeatability, agreement across successor configurations and separation of known groups.
+  Its rate-limit example shows why repeatability alone is insufficient. Every run deleted one
+  line, so the rewrite ratio varied only with the size of the inherited code.
 * **Known-groups evidence exists in pieces.** Minimal pairs at equal behaviour: clean against
   messy (tokens −7–8%, revisits −34%, pass rate flat; 2605.20049), secure against insecure
   neighbours (−3.4% to −35.4%; 2611.11455), misleading against faithful identifier names
@@ -192,12 +213,27 @@ code by another agent (section 4) is one family of measures in this map, not the
   little about either. For any measure that uses an agent as the instrument (regression
   under change, change-based probes, the hand-off) the instrument's capability is part of
   the reading.
-* **A technique must be scored on a signal it did not optimise, against a sampling baseline.**
+* **A technique must be scored on a signal it did not optimise, against a sampling baseline — and
+  test-based selection must be distinguished from single-attempt prompting.**
   In a review of 628 studies with a controlled re-run, best-of-n with a cheap analyser-weighted
   ranker matched or beat prompting, planning, self-refinement, a reviewer agent and retrieval
   at equal budget, and only 1 of 66 techniques beat it on its own target (Kadam, 2610.38977).
-  Most studies report only the dimension they target, and single automated signals get gamed.
-  For a benchmark of usage strategies this is the central caution.
+  In E54, the passing TDD attempt had more lint findings in 22 of 33 split pairs with unequal
+  counts. This is a descriptive association. The selector also used termination, code presence
+  and duplication, so its overall accuracy cannot be attributed to lint counts alone.
+  Execution-based consensus and dual-agreement selection over multiple candidates is well
+  established in function-level code generation — MBR-EXEC (Shi et al., 2204.11454), CodeT
+  (Chen et al., 2207.10397, ICLR 2023), and Test-Centric Code Generation / TCG (Wen et al.,
+  2612.05192, 3 Dec 2026) — and in single-PR issue repair via majority-vote regression/reproduction
+  testing (Agentless, Xia et al., 2407.01489), as well as learned rubric critics (Wang et al.,
+  2603.03800), turn-level best-of-N (Bhandari et al., 2611.06868), and guardrail best-of-N
+  selection on open-weight Qwen models (GRACE, Picariello et al., 2611.20983).
+  In Yuka's E54 exploratory replay, cross-testing improved TDD selection from 38/80 to 51/80.
+  In fresh [E55 blocks](experiments/05-benchmark-v2.md#e55-readout), the corresponding counts
+  were 44/72 and 45/72. Neither E55 nor [E57](experiments/05-benchmark-v2.md#e57-readout)
+  established TDD superiority over the two-attempt vanilla comparator. E55 cross-tested both
+  arms and E57 used static vanilla selection. In both, the number of attempts was matched
+  while realized token use could differ.
 
 ### 2.3 Details by family
 
@@ -258,8 +294,9 @@ code by another agent (section 4) is one family of measures in this map, not the
   gaps (Ding, 2610.30635). Yuka therefore avoids wall-clock speedups and measures deterministic Python
   3.12 PEP 669 VM bytecode scaling `I(5N)/I(N)` and `tracemalloc` peak-heap scaling `M(5N)/M(N)`
   (`scripts/perf_probe.py`, `ICC = 1.000`), separating spec-implied `O(N²)` defects from unprompted
-  scalability; across 395 importable chain runs, scaling is orthogonal to static complexity and tests left
-  (`|ρ_{·sloc}| <= 0.13`, [`analysis/q2-validity-audit/report.md`](../../analysis/q2-validity-audit/report.md)).
+  scalability. The [historical audit](status.md#historical-measurement-audit) measured relative
+  instruction count at the larger size for 395 profiles. The [E44 analysis](../paper/generated/tab_construct_validity.tex)
+  reports that measure and the instruction scaling ratio separately.
 * **Tooling.** radon/lizard/multimetric/rust-code-analysis for complexity and MI across
   languages (tree-sitter or Pygments based ones are language-agnostic), SonarQube/PMD/
   CodeScene for smells and hotspots, Semgrep/CodeQL/Bandit for security, MutPy/mutmut for
@@ -675,6 +712,24 @@ Read at their arXiv abstracts and Zotero metadata (`yuka/not-yet-in-docs` tag in
 | Coverage & mutation scores of LLM test suites | Zhao, Zhou, Cohen; 24 Jul 2026 | https://arxiv.org/abs/2607.22880 |
 | SWE-Mutation | Sun et al. (9 authors); 21 May 2026 | https://arxiv.org/abs/2605.22175 |
 | Foundational measurement & testing references | Cronbach & Meehl (1955); Campbell & Fiske (1959); Andrews et al. (2005); Jia & Harman (2011); Rafique & Mišić (2013); Lakens (2017); Kapoor et al. (2407.01502); Bowyer et al. (2503.01493) | Zotero `U8FRF9WX` |
+
+### 4.7 Sources integrated on 2026-12-09 (verified live via arXiv API)
+
+All 11 entries below were verified directly against `export.arxiv.org/api/query` on 2026-12-09.
+
+| work | authors, date | link |
+|---|---|---|
+| Natural Language to Code Translation with Execution (MBR-EXEC) | Shi, Fried, Ghazvininejad, Zettlemoyer, Wang; 25 Apr 2022 | https://arxiv.org/abs/2204.11454 |
+| CodeT: Code Generation with Generated Tests | Chen, Zhang, Nguyen, Zan, Lin, Lou, Chen; 21 Jul 2022 (ICLR 2023) | https://arxiv.org/abs/2207.10397 |
+| Agentless: Demystifying LLM-based Software Engineering Agents | Xia, Deng, Dunn, Zhang; 1 Jul 2024 | https://arxiv.org/abs/2407.01489 |
+| A Rubric-Supervised Critic from Sparse Real-World Outcomes | Wang, Chen, Ji, Neubig; 4 Mar 2026 | https://arxiv.org/abs/2603.03800 |
+| On Turn-Level Best-of-N Sampling for Scaling LLM Agents | Bhandari, Gupta, Zhan, Wang, Pimpalkhute, Liu, Xing, Srivastava; 4 Nov 2026 | https://arxiv.org/abs/2611.06868 |
+| GRACE: Parallel Best-of-N Multi-Agent Analysis with Guardrail Selection | Picariello, Cipolla, Bonura, Morreale; 16 Nov 2026 | https://arxiv.org/abs/2611.20983 |
+| Test-Centric Code Generation (TCG) | Wen, Tian, Kuang, Tao, Wang, Li, Bai, Shang, Chen; 3 Dec 2026 | https://arxiv.org/abs/2612.05192 |
+| Customizing Agents from Past Trajectories | Tang, Cheng, Ross, Macvean, Dong; 7 Dec 2026 | https://arxiv.org/abs/2612.11660 |
+| Coding Agents (Don't) Adhere to Process Requirements | Ling, Lin, Patel, Davies, Payne, Hiciano, Garriga, Yang; 8 Dec 2026 | https://arxiv.org/abs/2612.12229 |
+| What Makes an Agent Skill Effective? | Pasha, Nimbalkar, Sawant, Mahottam, Cheng; 8 Dec 2026 | https://arxiv.org/abs/2612.12725 |
+| SpecBench: Specification-Driven Repository Generation | Xiao, Jiao, Cheng, Tian et al.; 8 Dec 2026 | https://arxiv.org/abs/2612.13254 |
 
 ## 5. HPC execution
 
