@@ -1,0 +1,24 @@
+\begin{table}[htbp]
+\centering
+\caption{Two maintenance studies with different interventions. E51 compares strong tests with an import test only, except for the final row comparing duplicated logic with a size control. Parentheses give percentages for counts and sample sizes for means. E56 compares the origins of 18 paired sets of repositories, with vanilla successors throughout. Differences are first arm minus second on a 0--1 scale. Holm adjustment is separate for each study.}
+\label{tab:e51-handoff}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrr}
+\toprule
+E51 hand-offs & Strong / duplicated & Import / size control & Difference & Holm $p$ \\
+\midrule
+Earlier suite broken & 1/48 (2.1\%) & 10/48 (20.8\%) & $-0.1875$ & 0.0205 \\
+Seeded defect still present & 35/48 (72.9\%) & 30/48 (62.5\%) & $+0.1042$ & 0.5474 \\
+New-step mutants detected & 0.0047 (152) & 0.0030 (152) & $+0.0017$ & 0.7528 \\
+Rewrite share & 0.3524 (24) & 0.1506 (24) & $+0.2018$ & 0.0002 \\
+\midrule
+E56 continuations & TDD origin & Vanilla origin & Difference & Holm $p$ \\
+\midrule
+A1. Any regression & 0.4444 & 0.3611 & $+0.0833$ & 1.00000 \\
+A2. Final behaviours missed & 0.1889 & 0.1741 & $+0.0148$ & 1.00000 \\
+A3. Final mutants detected & 0.2333 & 0.0704 & $+0.1630$ & 0.00345 \\
+\midrule
+\multicolumn{5}{l}{Post-hoc 95\% paired bootstrap interval for A1 (18 blocks) is $[-0.167,+0.333]$} \\
+\bottomrule
+\end{tabular}
+\end{table}

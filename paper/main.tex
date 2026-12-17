@@ -1,0 +1,385 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,microtype}
+\usepackage{natbib}
+\usepackage{tikz,pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+\hypersetup{pdftitle={When Do Better Agent-Written Tests Lead to Better Software?},pdfauthor={Yuka benchmark study}}
+\input{generated/macros}
+% Empirical inputs and primary sources checked 2026-12-17. See docs/research/paper-blueprint-2026-12.md.
+\title{\textbf{When Do Better Agent-Written Tests Lead to Better Software?}\\[4pt]
+\large Evidence from Controlled Python Coding and Maintenance Tasks}
+\author{Yuka benchmark study}
+\date{December 17, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A coding agent can write tests that detect more defects and still miss a requirement in its own implementation.
+We study this distinction in Yuka, a controlled benchmark built from five Python projects.
+In \EFiftySevenRuns{} attempts across 11 tasks, three model configurations and two agent scaffolds, a test-driven development (TDD) prompt increased the share of seeded defects detected by 12.18 percentage points over a vanilla prompt.
+On six maintenance tasks, the difference in the share of specified behaviours missed was $-1.09$ points (95\% interval $[-2.69,0.43]$), within a prespecified five-point equivalence margin.
+Two further studies examined later changes.
+Giving successors strong tests on six selected codebases reduced regressions from 10 of 48 attempts to 1 of 48.
+In a separate study of 18 paired starting states, repositories originating under TDD retained higher end-state defect detection after three vanilla maintenance steps, but we found no evidence of fewer regressions.
+These results distinguish the ability of tests to detect seeded defects from the correctness of a change and the protection of earlier behaviour.
+The benefit of prompting successors to update tests at every step remains open.
+\end{abstract}
+
+\section{Introduction}
+
+Two agents implemented the same spreadsheet operation. The specification required a Boolean joined to text to render as \texttt{TRUE} or \texttt{FALSE}.
+One agent used \texttt{True} and \texttt{False} and wrote four checks that reinforced that interpretation.
+The other used the required uppercase spelling and wrote two checks for it.
+Both passed their own tests. When each program ran the other's tests, the incorrect program passed a larger fraction and won the selection.
+The example, from our paired study, illustrates a problem for anyone deciding how to use a coding agent.
+A test can distinguish implementations while rewarding the wrong one.
+
+Yuka asks three questions.
+\textbf{First,} how does a test-first prompt change the tests an agent leaves and the requirements its code satisfies?
+\textbf{Second,} can those tests help select a correct implementation when two attempts are available?
+\textbf{Third,} do later agents preserve more behaviour when they inherit stronger tests?
+We study these questions separately because the evaluation changes from a test suite, to a selected program, to a sequence of changes.
+We also compare planning and maintainability prompts to put the test-first results in context.
+
+\paragraph{Relation to prior work.}
+Agent evaluation involves both cost and accuracy \citep{kapoor2024agents}, and harness effects can vary across models \citep{liuhan2026harness}.
+\citet{kadam2026beyond} compares quality interventions with analyzer-ranked sampling at matched budgets.
+\citet{ling2026process} measures adherence to process instructions, while \citet{chapados2026metricsloop} studies feedback during editing.
+We vary a prompt at the start of an attempt and measure the resulting tests separately from held-out behaviours.
+This distinction matters because the relation between mutation scores and bug detection can depend on the testing context \citep{zhao2026mutation}.
+
+Execution-based selection uses agreement among programs or generated tests \citep{shi2022mbrexec,chen2023codet}.
+Our selector uses only the tests left by the two candidates.
+Work on changing requirements and iterative extension evaluates the effects of earlier design choices \citep{maintainbench2025,slopcodebench2026}.
+SWE-Maintain compares subsequent changes from developer and agent histories and identifies inherited failures as an important source of variation \citep{swemaintain2026}.
+We hold the starting code fixed when changing the inherited suite in one study, then follow pairs of initially passing, agent-written repositories in another.
+These designs address different parts of the path from a prompt to a regression.
+
+\section{Design and measurements}\label{sec:design}
+
+\paragraph{Tasks.}
+Yuka comprises five Python projects covering rate limiting, ledger operations, JSON patches, spreadsheets and scheduling.
+They have 17 steps in total. Each request adds requirements to the previous state.
+A whole-chain run carries the agent's workspace forward.
+The primary one-step study (E57) instead presents five initial tasks, called \emph{greenfield}, and six extensions of frozen reference snapshots, called \emph{brownfield}.
+The latter quote earlier requests. Each attempt on a given task begins with the same code and specification.
+The 11 tasks reuse five projects, including two extensions of the spreadsheet project.
+
+\paragraph{Interventions.}
+We use Harbor to run two scaffolds, mini-swe-agent and Terminus-2.
+A scaffold determines how an agent receives observations, edits files and terminates.
+The \texttt{vanilla} condition adds no process instruction.
+The \texttt{tdd} prompt requests a failing test for each requirement, a minimal implementation, a full test run and refactoring, with the tests retained.
+The \texttt{plan-first} prompt requests a written plan before editing.
+The \texttt{maintainer} prompt requests small cohesive modules, boundary validation and documentation for a successor.
+Our comparisons estimate the effect of assigning these prompts. Actual adherence varies.
+
+\paragraph{Outcomes.}
+Strict pass requires the current hidden suite and all applicable earlier suites to pass.
+A regression breaks at least one earlier suite.
+Separately, we group specification-derived checks by behaviour and measure the fraction of groups with at least one failure.
+For example, the formatting of Booleans during concatenation has an explicit contract.
+We call the fraction of failed groups the \emph{missed share}. It gives each behaviour group equal weight within a task.
+
+For defect detection, we introduce individual changes into the reference implementation.
+We use the mutants that escape the hidden suite after excluding variants classified as equivalent.
+Only tests that pass on the reference can earn detection credit.
+The score is the fraction of these mutants for which at least one eligible test fails.
+An available workspace with no eligible tests scores zero.
+Thus the measure reflects both whether usable tests exist and what they catch.
+A suite coupled to private implementation details can lose credit.
+The score measures detection on this defect set and cannot by itself estimate the incidence of production bugs.
+
+\paragraph{Validity checks.}
+Weak tests and unstated implementation requirements can distort evaluation \citep{swebenchplus2024,ding2026specgap}.
+Our references were written by language models and checked against the project suites.
+Shared assumptions among the request, reference, tests and probes can survive these checks.
+We make no human-versus-agent comparison.
+
+Following the distinction between a measure and the construct it represents \citep{bean2025measuring}, we examined whether candidate measures repeat on the same starting code.
+In a descriptive reanalysis of earlier hand-offs, 264 attempts repeated a successor configuration on an initially passing snapshot.
+Across seven study, project and successor combinations, the intraclass correlation for strict pass ranged from $-0.25$ to $+0.38$ (Table~\ref{tab:q2-repeatability}).
+We use strict pass to score an attempt and avoid ranking passing codebases by a single successor's result.
+Rewrite share divides lines deleted in the workspace by inherited source lines.
+On the rate-limit task, every attempt deleted one line. The ratio was perfectly repeatable because only the denominator varied across snapshots.
+We interpret it as a description of edits, with no direct inference about effort or maintainability.
+
+We also examined rank correlations after adjusting for source lines of code within model and task.
+In E57, strict pass correlated with missed share at $-0.50$ and with defect detection at $+0.01$.
+In the separate whole-chain study, the corresponding estimates were $-0.35$ and $+0.17$ (Table~\ref{tab:construct-validity}).
+The weak associations support reporting these outcomes separately. They cannot establish statistical independence or rule out nonlinear and task-specific relationships.
+
+\paragraph{Inference and scope.}
+E57 crosses three model configurations, two scaffolds, four strategies and 11 tasks, with eight attempts per cell.
+The three configurations were Inkling-2-Mini, Qwen3.8-27B-FP8 and Muse-Glimmer-30B-FP8.
+We analyze \EFiftySevenRuns{} task attempts separately from 192 diagnostic runs and the calibration pilot.
+We keep workstation runs, whole-chain runs and E57 separate because serving precision, context limits, tasks and prompt protocols differ.
+Model comparisons include each model's deployed configuration.
+
+We report all ten registered E57 comparisons in Table~\ref{tab:e57-v2}.
+For the eight difference and omnibus tests, we permute labels within strata defined by the other factors and task (20,000 draws).
+Two-group statistics are differences of means and omnibus statistics are between-group sums of squares.
+We apply Holm adjustment at family level 0.05 and require the specified direction where applicable.
+The two equivalence comparisons average differences over 36 model-by-scaffold-by-task strata.
+We resample observations within each stratum and arm for 10,000 draws and compare the percentile intervals with the registered margins \citep{lakens2017tost}.
+Bonferroni allocation gives a 95\% interval for each comparison.
+These intervals describe repeated runs on the fixed tasks. They do not include uncertainty from sampling new projects.
+We report adjusted $p$ values unless specified otherwise.
+
+\section{What changes when we ask for tests?}\label{sec:outcomes}
+
+\paragraph{Defect detection and correctness.}
+Across both suites, TDD increased defect detection by $\EFiftySevenVOneDiff$ relative to vanilla (V1, $p=0.0004$).
+On brownfield tasks, the difference in missed share was $-0.0109$ (V8, 95\% interval $[-0.0269,+0.0043]$).
+The interval lies inside the registered $[-0.05,+0.05]$ margin.
+It still allows a reduction of more than two percentage points, which some users may value.
+V1 covers 11 tasks and V8 covers six, so their magnitudes cannot be read as a within-task trade-off.
+
+\input{generated/tab_e57_v2}
+
+\paragraph{Comparing the same tasks.}
+Table~\ref{tab:e57-tasks} breaks out both outcomes on every task, a post-hoc analysis.
+The average detection gain was 22.48 percentage points on greenfield tasks and 3.54 on brownfield tasks.
+All six brownfield detection differences were positive, yet the missed share fell on only two of those tasks.
+For example, on spreadsheet restructuring, detection rose by 0.66 points and missed share fell by 3.58 points.
+On rate-limit hardening, detection rose by 6.81 points while missed share rose by 0.53 points.
+Task requirements, starting code and mutant sets all change between suites.
+The comparison cannot isolate the effect of starting from existing code.
+
+\input{generated/tab_e57_tasks}
+
+\paragraph{Other prompts, models and scaffolds.}
+The maintainer prompt reduced mean cyclomatic complexity by $0.344$ (V2, $p=0.0004$).
+Whether this makes later maintenance easier requires a separate outcome.
+The four strategies differed on brownfield missed share (V5, $p=\EFiftySevenVFiveP$).
+Descriptively, the lowest mean was 0.052 for planning, compared with 0.076 for vanilla.
+V5 tested all four strategies together and supplies no pairwise significance test for planning.
+
+Brownfield strict pass ranged from 0.21 to 0.87 across the three model configurations.
+Both strict pass and missed share differed by model (V3--V4, each $p=0.0004$).
+The between-model sum of squares for missed share was 3.807, compared with 0.088 between strategies.
+These statistics depend on the chosen levels and their spread.
+Mini-swe-agent used about 3,820 fewer output tokens per step on average than Terminus-2 (V6, $p=0.0004$).
+This is a token comparison, and relative cost may change with the model and deployment.
+
+\paragraph{Whole-chain evidence.}
+A separate experiment (E44) allowed changes to accumulate.
+On the four prespecified projects (256 runs), TDD increased detection by 29.5 points ($p=0.0002$).
+Differences on missed share were supported for model ($p=0.0002$), with inconclusive comparisons for strategy and scaffold (both $p=0.5153$).
+A descriptive decomposition of all \EFortyFourChains{} chains, including the fifth project, attributes \AnovaStratMutant{} of detection variation and \AnovaStratPass{} of all-step pass variation to strategy.
+The interaction terms and variation within configurations in Figure~\ref{fig:anova-ss} show why a single dominant factor is an incomplete account.
+
+\input{generated/fig_anova_ss}
+
+\section{Can an agent's tests select the better attempt?}\label{sec:selection}
+
+A stronger suite could benefit a user even if the author's implementation still fails.
+We tested this by giving a selector two attempts at the same task.
+The static rule prefers normal termination, then nonempty code, then fewer Ruff findings, then less duplication.
+Mutual cross-testing uses both candidates' tests when both finish with code, each passes its own suite of more than one test, and both cross-runs yield scores.
+The candidate passing a larger fraction of the other's tests wins.
+Ties and ineligible pairs fall back to the static rule.
+Neither rule sees hidden tests, reference code or mutant scores.
+An oracle that knows whether either attempt passes provides a diagnostic upper bound.
+
+\paragraph{Discovery and fresh evaluation.}
+In E54, 80 paired blocks on the ledger audit task produced \EFiftyFourTddStatic{} passes under static TDD selection and \EFiftyFourVanStatic{} under static vanilla selection.
+The comparison established neither superiority nor equivalence at the 15-point margin.
+Replaying the TDD pairs with mutual cross-testing after seeing the results raised the count to \EFiftyFourTddZS{}.
+We used this observation to specify a new experiment.
+
+E55 collected 72 fresh blocks across three tasks, with two attempts per prompt per block.
+Both prompts produced at least one passing attempt in 63 of 72 blocks.
+For TDD, cross-testing changed the static result from \EFiftyFiveTddStatic{} to \EFiftyFiveTddZS{} (three gains and two losses, S1, $p=1.0$).
+Cross-tested vanilla passed \EFiftyFiveVanZS{}.
+The TDD-minus-vanilla difference was $-9.72$ points (S2, $p=0.889$), and the paired bounds $[-32.15,+13.78]$ points exceeded the equivalence region on the lower side.
+The missed-share difference was $-0.0002$ (S3, $p=1.0$), while the TDD detection advantage was $+0.2138$ (S4, $p=0.0002$).
+E55 used Holm adjustment over four tests at 0.025 and a separate equivalence test at 0.025.
+The evidence for better detection was much stronger than the evidence for better selection.
+
+\input{generated/fig_verification_gap}
+
+\paragraph{Two comparisons with different budgets.}
+In E57 we paired consecutive attempts within model, scaffold, task and prompt.
+The two-attempt vanilla baseline uses static selection.
+Single-run TDD passed 2.43 percentage points less often on brownfield tasks than this baseline (V7, 95\% interval $[-7.64,+2.78]$ points).
+This meets the registered ten-point margin. It permits losses that would matter under a stricter tolerance.
+V7 compares one attempt with two. Across both suites these arms used about 37,000 and 71,000 output tokens per delivered result, respectively.
+
+At \emph{two attempts per arm}, cross-tested TDD exceeded static vanilla by 1.39 points on brownfield strict pass (V9) and missed 0.67 points fewer behaviours (V10).
+Neither superiority comparison was supported (both adjusted $p=1.0$).
+These tests leave equivalence unresolved.
+Matching attempt counts also leaves variation in realized tokens and in the cost of executing tests.
+E55 applies cross-testing to both arms, whereas E57 changes both the prompt and the selection rule.
+The two experiments therefore answer different questions.
+
+\paragraph{How selection can fail.}
+The opening example is E55 block 39, on spreadsheet formulas.
+The incorrect candidate passed 172 of 174 tests from its sibling, while the correct one passed 150 of 154.
+The rule rewarded the candidate that repeated a mistaken assumption in more checks.
+A second failure mode is limited coverage of the selection rule.
+In a post-hoc E57 replay, 31 brownfield TDD pairs had one passing and one failing attempt.
+Cross-testing preferred the passing attempt in 12 of the 14 pairs where it distinguished the candidates.
+The other 17 pairs depended on the fallback.
+Reporting only $12/14$ would hide the majority of split pairs.
+Appendix~\ref{sec:diagnostics} distinguishes reference incompatibility from errors on another agent's code.
+
+\section{Do stronger tests protect later changes?}\label{sec:maintenance}
+
+\paragraph{Changing the inherited suite while holding code fixed.}
+E51 varied the suite given to successors on six selected, regression-prone JSON patch implementations.
+Each base received eight runs per condition, with either a strong suite or an import check alone.
+The earlier suite broke in 1 of 48 runs with strong tests and 10 of 48 with the import check, a reduction of 18.75 percentage points ($p=0.0205$).
+Five of the nine fewer failures came from one base.
+The contrast supports a benefit of providing those suites on these bases. It does not estimate the effect of asking a writer to use TDD.
+
+\input{generated/tab_e51_handoff}
+
+E51 also examined code with seeded latent defects.
+The defect survived in 35 of 48 runs with strong tests and 30 of 48 controls.
+The study found no evidence that the strong suite improved removal of existing defects or detection of new-step mutants.
+In a separate structural comparison on ledger code, successors rewrote 35.2\% of duplicated code versus 15.1\% of a size control.
+These four contrasts used within-stratum permutations with Holm adjustment at 0.05.
+The edit-volume result is sensitive to the structure of this particular change.
+
+\paragraph{Following repositories produced by different prompts.}
+E56 took all 18 E55 JSON patch blocks in which both selected implementations passed the initial \texttt{apply} suite.
+Each of the 36 starting repositories received two blinded vanilla continuations through \texttt{diff}, \texttt{merge} and \texttt{sequences}.
+We averaged the two repetitions per origin before comparing the 18 paired blocks, using 20,000 sign-flip draws and Holm adjustment over three tests at 0.05.
+The 72 continuations share starting states and do not constitute 72 independent origin comparisons.
+
+End-state tests detected 23.33\% of final-step mutants for TDD origins and 7.04\% for vanilla origins (A3, $p=0.00345$).
+This measures the final suite, without attributing detections to particular inherited test files.
+At least one earlier-suite regression occurred in 44.4\% versus 36.1\% of continuations (A1).
+The final missed shares were 0.189 versus 0.174 (A2).
+Neither comparison supported the predicted reduction (both $p=1.0$).
+To quantify the uncertainty in A1, we resampled the 18 paired block differences 10,000 times in a post-hoc analysis.
+The 95\% percentile interval for the difference in regression rates spanned $-16.7$ to $+33.3$ points.
+It allows both meaningful benefit and substantial harm.
+
+\paragraph{What the two designs distinguish.}
+E51 changes the suite on fixed code. E56 changes the entire starting repository, including the code, and conditions on both initial attempts passing selection and verification.
+The E56 contrast therefore cannot isolate the contribution of the inherited tests.
+Descriptively, neither arm regressed at \texttt{diff}, while 15 of 36 TDD-origin and 13 of 36 vanilla-origin continuations regressed at \texttt{sequences}.
+This timing motivates testing whether extending coverage at each change helps.
+Both E56 arms used vanilla successors, so the experiment cannot establish whether continuous testing is necessary or sufficient.
+
+\section{Limitations and implications}
+
+\paragraph{Scope and measurement.}
+Replication within a configuration sharpens estimates for a fixed workload.
+The projects are small, all use Python, and several tasks share code and conventions.
+Our results cannot estimate prevalence in large existing repositories or predict the effect of an untested model, scaffold or prompt.
+The hand-off findings have narrower scope still, particularly the single-project continuation study.
+The missed-share measure depends on how checks are grouped.
+A failure against a model-written reference may reflect an implementation choice the specification permits.
+Test suites with identical detection scores can also cover different behaviours.
+
+\paragraph{Statistical interpretation.}
+The equivalence statements concern specific outcomes, comparators and tolerances.
+For example, an application that could tolerate only a five-point loss on strict pass would find V7 inconclusive.
+The comparisons do not establish the same result for every task or model.
+The task breakdown, correlations, trajectory diagnostics and variance decomposition are descriptive.
+We distinguish findings specified before reading outcomes from subsequent analyses, including our choice to organize the paper around tests.
+
+\paragraph{Practical implication.}
+A team deciding whether to use a TDD prompt has at least three decisions to make.
+For leaving tests that expose the seeded faults in this benchmark, the prompt helped.
+For choosing between two implementations, agreement with a sibling's tests was less reliable, especially when both code and tests embodied the same misunderstanding.
+For maintenance, the clearest evidence concerns the tests actually available to a successor on a particular change.
+An evaluation intended to guide that decision should measure regressions directly and record which prior behaviours the tests cover.
+
+\section{Conclusion}
+In Yuka, asking for test-first work improved the ability of the resulting tests to expose seeded defects.
+Descriptively, the measured gain was smaller on the maintenance tasks, and the two-attempt comparisons did not establish higher pass rates.
+Providing strong suites reduced regressions in a controlled hand-off study.
+The benefit of having agents create and maintain such coverage through successive changes remains a question for a direct experiment.
+
+\clearpage
+\appendix
+\section{Measurement and execution details}\label{sec:details}
+
+\paragraph{Analysis populations.}
+E57 used a 131,072-token context, a 60-call or turn cap and a nominal 150,000 output-token budget per step.
+Of 192 separate diagnostic tasks, 162 passed. All 30 failures were under the maintainer prompt.
+These checks are outside the 11-task comparison and warrant caution about extra boundary validation.
+Among the 2,112 task rows, 10 lacked a strict score and four lacked workspace measures, including one lost workspace.
+A probe that could not execute on an available workspace counted as missing every behaviour (nine runs).
+The analysis uses the observations available for each measure.
+A comparison of two prompts can therefore have different denominators across outcomes.
+Of the 10 missing strict scores, seven followed verifier timeouts and three followed memory-limit errors.
+One additional TDD workspace was lost after verification.
+
+\input{generated/e57_missingness}
+
+\paragraph{Repeated hand-offs.}
+The earlier audit (Q2) recorded 762 first steps after a hand-off.
+Four lacked a score, 74 began with failing code and 684 had both a score and initially passing code.
+We kept the 124 groups with at least two scored attempts by the same successor on the same snapshot.
+Four groups had six runs each and the remaining 120 had two.
+A snapshot can contribute to several successor groups.
+We computed a one-way, single-measure intraclass correlation separately for each row of Table~\ref{tab:q2-repeatability}, accounting for unequal group sizes.
+E25 and E26 used workstation successors on two samples of starting code. E16 used a cluster pilot with two different spreadsheet changes.
+The small samples and the mix of changes in E16 limit comparisons between rows.
+
+\input{generated/tab_q2_repeatability}
+
+\paragraph{Chain studies.}
+E44 crossed Qwen3.8-27B-FP8 and Qwen3.6-35B-A3B with the same two scaffolds and four strategies.
+The four registered chains were rate limiting, ledger operations, JSON patches and spreadsheets.
+Five missing workspace downloads were excluded from the probe and test measures.
+A worst-case coding of these missing workspaces left the four registered decisions unchanged.
+The separate 256-run workstation profile used a 65,536-token context and a different quantization of the 27B model.
+The workstation studies E51 and E54--E56 used that setting. E54--E56 used Terminus-2.
+Table~\ref{tab:e44-factorial} gives descriptive profiles. The model rows cover all strategies and the strategy rows in the first panel detail the 27B model.
+
+\input{generated/tab_e44_factorial}
+
+\paragraph{Correlation and scaling diagnostics.}
+We rank paired observations within model and chain or task, regress each rank vector on ranked source lines within the same group and correlate the pooled residuals within each study.
+The chain analysis uses available pairs with at least four observations per group.
+For algorithmic scaling we count Python 3.12 virtual machine instructions at input sizes $N$ and $5N$ and measure peak heap allocation separately.
+Work is $\log_{10}$ of instruction count relative to the reference at $5N$.
+Two input sizes flag growth over that range and cannot prove an asymptotic complexity class.
+In E57, 143 workspaces had unreadable scaling probes.
+On the fixed-capacity rate-limit task, the live heap ratio between 500 and 100 bursts ranged from $1.048$ to $1.051$ in 192 runs.
+This observation concerns retention under that workload.
+
+\input{generated/tab_construct_validity}
+
+\section{Selection and trajectory diagnostics}\label{sec:diagnostics}
+
+\paragraph{Replaying selection.}
+Table~\ref{tab:crosstest} reports a diagnostic replay, including an assertion-only variant that discounts setup errors.
+For E57 brownfield pairs, 143 of 144 TDD pairs and 142 of 144 vanilla pairs had both rewards.
+The replay requires both rewards to count a pass. The registered analysis instead uses the chosen attempt's score when available.
+These denominators and eligibility rules matter when comparing the replay with V9.
+
+\input{generated/tab_crosstest_rct}
+
+Among split TDD pairs with two evaluable suites, the failing program's tests raised an assertion against the passing program in 1 of 25 brownfield pairs and 5 of 14 greenfield pairs in E57.
+These are small conditional samples. A passing program can also contain a defect missed by the hidden suite.
+The contrast suggests a difference worth investigating, without identifying a general boundary between development settings.
+
+\paragraph{Checking the reference and the process.}
+Table~\ref{tab:q6-hacking} instead runs each suite against a fixed reference.
+Among failing E55 TDD attempts with tests, reference assertion failures appeared in 0 of 24 ledger audits, 5 of 9 JSON patch implementations and 12 of 20 spreadsheet implementations.
+Setup errors form a separate category.
+For example, 7 of the 24 ledger suites had an API or setup error.
+A lack of assertion failures is therefore insufficient to infer that a suite correctly represents every requirement.
+
+\input{generated/tab_atif_q6_hacking}
+
+In the 1,064 available E44 step traces, TDD attempts averaged 14.66 test runs versus 5.83 for vanilla.
+The action classifier observed a test run before editing in 204 of 265 TDD steps and 82 of 265 vanilla steps.
+It detected a test-file edit before a source edit in only 19 of 265 TDD steps.
+Running an existing suite before editing does not demonstrate a full test-first cycle.
+The legacy test-gaming flag also matched ordinary workspace paths and test filtering commands.
+We present the raw rates as properties of these detectors. They cannot measure the prevalence of intentional gaming.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}

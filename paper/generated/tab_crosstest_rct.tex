@@ -1,0 +1,30 @@
+\begin{table}[htbp]
+\centering
+\caption{Selection diagnostics by study. Oracle counts complete pairs with at least one pass. CT runs each candidate's tests against the other candidate. The final column gives percentages of evaluable split pairs in which the passing suite rejects the failing code, or the failing suite yields an assertion failure or setup error on passing code. E57 replay omits incomplete rewards from pass counts while retaining the full pair denominator. Its vanilla CT and assertion-only scores are exploratory.}
+\label{tab:crosstest}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrr}
+\toprule
+Cohort & Pairs & Oracle@2 & Static blind & Zero-shim CT & Assert-only CT & Catch / FA-f / FA-e \\
+\midrule
+E54 \texttt{tdd} (brownfield) & 80 & 81.2\% & 38/80 (47.5\%) & 51/80 (63.8\%) & 48/80 (60.0\%) & 47.5\% / 5.0\% / 7.5\% \\
+E54 \texttt{vanilla} (brownfield) & 80 & 82.5\% & 49/80 (61.2\%) & 49/80 (61.2\%) & 49/80 (61.2\%) & 0.0\% / 0.0\% / 0.0\% \\
+E44 27B \texttt{tdd} (checkpoints) & 20 & 90.0\% & 15/20 (75.0\%) & 16/20 (80.0\%) & 16/20 (80.0\%) & 100.0\% / 40.0\% / 0.0\% \\
+\midrule
+\multicolumn{7}{l}{\textbf{Confirmatory Fresh Replication: E55 ($n=72$ blocks; S1--S3 False, S4 Holds $p=0.0002$)}} \\
+E55 \texttt{ALL tdd} (confirmatory) & 72 & 87.5\% & 44/72 (61.1\%) & 45/72 (62.5\%) & 46/72 (63.9\%) & 50.0\% / 18.8\% / 15.6\% \\
+E55 \texttt{ALL vanilla} (confirmatory) & 72 & 87.5\% & 52/72 (72.2\%) & 52/72 (72.2\%) & 52/72 (72.2\%) & 0.0\% / 0.0\% / 0.0\% \\
+\quad E55 \texttt{audit tdd} (brownfield) & 24 & 83.3\% & 12/24 (50.0\%) & 12/24 (50.0\%) & 13/24 (54.2\%) & 46.7\% / 0.0\% / 6.7\% \\
+\quad E55 \texttt{apply tdd} (greenfield) & 24 & 95.8\% & 19/24 (79.2\%) & 19/24 (79.2\%) & 19/24 (79.2\%) & 57.1\% / 28.6\% / 14.3\% \\
+\quad E55 \texttt{formulas tdd} (greenfield) & 24 & 83.3\% & 13/24 (54.2\%) & 14/24 (58.3\%) & 14/24 (58.3\%) & 50.0\% / 40.0\% / 30.0\% \\
+\midrule
+\multicolumn{7}{l}{\textbf{E57. Diagnostic replay on consecutive pairs}} \\
+E57 brownfield \texttt{tdd} & 144 & 71.5\% & 87/144 (60.4\%) & 93/144 (64.6\%) & 94/144 (65.3\%) & 64.0\% / 4.0\% / 4.0\% \\
+E57 brownfield \texttt{vanilla} & 144 & 70.1\% & 90/144 (62.5\%) & 89/144 (61.8\%) & 89/144 (61.8\%) & 0.0\% / 25.0\% / 0.0\% \\
+E57 greenfield \texttt{tdd} & 120 & 92.5\% & 105/120 (87.5\%) & 104/120 (86.7\%) & 103/120 (85.8\%) & 64.3\% / 35.7\% / 0.0\% \\
+\bottomrule
+\end{tabular}
+}
+\end{table}

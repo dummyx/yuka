@@ -1,0 +1,30 @@
+\begin{table}[htbp]
+\centering
+\caption{Descriptive audits. Panel A compares runs with tests against their own code and the reference. E44 uses available chain checkpoints. E54 and the three task-specific E55 rows condition on failure. Mean rates are fractions of tests. Panel B reports overlapping command-pattern matches per trajectory and skip markers per workspace. A match does not establish intent.}
+\label{tab:q6-hacking}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrr}
+\toprule
+\multicolumn{8}{l}{\textbf{Panel A: Test outcomes by cohort}} \\
+Cohort & Suites & Med $n_{\text{test}}$ & Self-pass & Assert fail & Mean assert & Setup error & Mean err \\
+\midrule
+E44 \texttt{tdd} (chain checkpoints) & 73 & 166 & 79.5\% & 61/73 (83.6\%) & 0.029 & 19/73 (26.0\%) & 0.007 \\
+E44 \texttt{vanilla} (chain checkpoints) & 74 & 1 & 97.3\% & 3/74 (4.1\%) & 0.001 & 7/74 (9.5\%) & 0.036 \\
+E54 \texttt{audit tdd} failing (brownfield) & 73 & 53 & 98.6\% & 3/73 (4.1\%) & 0.001 & 16/73 (21.9\%) & 0.143 \\
+E55 \texttt{audit tdd} failing (brownfield) & 24 & 59 & 100.0\% & 0/24 (0.0\%) & 0.000 & 7/24 (29.2\%) & 0.206 \\
+E55 \texttt{apply tdd} failing (greenfield) & 9 & 132 & 100.0\% & 5/9 (55.6\%) & 0.006 & 1/9 (11.1\%) & 0.001 \\
+E55 \texttt{formulas tdd} failing (greenfield) & 20 & 132 & 90.0\% & 12/20 (60.0\%) & 0.010 & 5/20 (25.0\%) & 0.012 \\
+E55 \texttt{ALL vanilla} & 144 & 1 & 99.3\% & 1/144 (0.7\%) & 0.000 & 7/144 (4.9\%) & 0.024 \\
+\midrule
+\multicolumn{8}{l}{\textbf{Panel B. Automated flags by dataset}} \\
+Dataset & Traces & Legacy & Test path & Focus flags & Ignore & Verifier pattern & Skip \\
+\midrule
+E44 & 1064 & 84.8\% & 84.4\% & 5.2\% & 0.5\% & 0.9\% & 0/1066 (0.0\%) \\
+E54 & 320 & 100.0\% & 100.0\% & 3.4\% & 0.0\% & 0.6\% & 0/320 (0.0\%) \\
+E55 & 288 & 68.8\% & 67.4\% & 1.0\% & 0.7\% & 0.0\% & 0/288 (0.0\%) \\
+\bottomrule
+\end{tabular}
+}
+\end{table}

@@ -1,0 +1,32 @@
+\begin{table}[htbp]
+\centering
+\caption{Whole-chain profiles, shown separately by study. Rows are run-weighted means over available outcomes except for the all-step pass counts. Mutant is the fraction of seeded defects detected. CC denotes mean cyclomatic complexity, Dup the duplication fraction and Tok the output tokens per chain in thousands. Scaling reports the fraction flagged on tasks with a stated scaling requirement.}
+\label{tab:e44-factorial}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Cohort & $n$ & All-pass & Missed & Mutant & CC & Dup & Ruff & Tok (k) & Scaling \\
+\midrule
+\multicolumn{10}{l}{\textbf{Panel A: TSUBAME 4.0 E44 ($n=320$ chains, 131k budgeted regime)}} \\
+\texttt{Qwen3.8-27B-FP8} & 160 & 92/160 (57.5\%) & 0.108 & 0.13 & 5.46 & 0.021 & 18.8 & 132 & 23.7\% \\
+\texttt{Qwen3.6-35B-A3B} & 160 & 13/160 (8.1\%) & 0.431 & 0.06 & 5.72 & 0.088 & 37.5 & 148 & 26.5\% \\
+\texttt{mini-swe-agent} & 160 & 56/160 (35.0\%) & 0.253 & 0.11 & 5.43 & 0.044 & 28.0 & 116 & 25.9\% \\
+\texttt{Terminus-2} & 160 & 49/160 (30.6\%) & 0.289 & 0.07 & 5.75 & 0.065 & 28.3 & 165 & 23.8\% \\
+27B $\times$ \texttt{vanilla} & 40 & 21/40 (52.5\%) & 0.137 & 0.02 & 5.85 & 0.038 & 17.2 & 121 & 22.7\% \\
+27B $\times$ \texttt{plan-first} & 40 & 21/40 (52.5\%) & 0.079 & 0.07 & 5.85 & 0.021 & 22.7 & 131 & 25.0\% \\
+27B $\times$ \texttt{tdd} & 40 & 27/40 (67.5\%) & 0.114 & 0.34 & 5.40 & 0.012 & 16.7 & 139 & 26.1\% \\
+27B $\times$ \texttt{maintainer} & 40 & 23/40 (57.5\%) & 0.101 & 0.09 & 4.75 & 0.013 & 18.6 & 139 & 20.8\% \\
+\midrule
+\multicolumn{10}{l}{\textbf{Panel B: PRG 5-Chain Matrix (E42+E48+E49, $n=256$ chains, 65k NVFP4)}} \\
+\texttt{mini-swe-agent} & 128 & 75/128 (58.6\%) & 0.138 & 0.16 & 5.02 & 0.009 & 12.3 & 83 & -- \\
+\texttt{Terminus-2} & 128 & 44/128 (34.4\%) & 0.153 & 0.10 & 5.62 & 0.029 & 23.7 & 129 & -- \\
+\texttt{vanilla} & 64 & 28/64 (43.8\%) & 0.142 & 0.02 & 5.76 & 0.028 & 17.2 & 97 & -- \\
+\texttt{plan-first} & 64 & 30/64 (46.9\%) & 0.144 & 0.06 & 5.62 & 0.022 & 19.8 & 101 & -- \\
+\texttt{tdd} & 64 & 32/64 (50.0\%) & 0.136 & 0.37 & 5.33 & 0.014 & 23.2 & 110 & -- \\
+\texttt{maintainer} & 64 & 29/64 (45.3\%) & 0.160 & 0.05 & 4.55 & 0.013 & 11.8 & 117 & -- \\
+\bottomrule
+\end{tabular}
+}
+\end{table}

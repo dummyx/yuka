@@ -1,0 +1,44 @@
+\begin{table}[htbp]
+\centering
+\caption{E57 covers 2,112 attempts across 11 tasks. CT denotes cross-testing and BF denotes the six maintenance tasks. Panel A weights tasks equally. Mutant and CC cover all tasks, rewrite covers BF, and token counts include both attempts for pairs. Panel B gives available observations, differences or between-group sums of squares (V3--V5), Holm-adjusted $p$ values or bootstrap confidence intervals. V7 and V8 use the specified equivalence margins.}
+\label{tab:e57-v2}
+\small
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Cohort & $n$ & Strict (All) & Strict (BF) & Reg.\ (BF) & Missed (BF) & Mutant & CC & Rewrite & Tok (k) \\
+\midrule
+\multicolumn{10}{l}{\textbf{Panel A. Task-weighted means for individual attempts and selected pairs}} \\
+\texttt{Inkling-2-Mini} & 704 & 0.91 & 0.87 & 0.01 & 0.019 & 0.10 & 5.09 & 0.064 & 43 \\
+\texttt{Qwen3.8-27B-FP8} & 704 & 0.85 & 0.80 & 0.03 & 0.031 & 0.12 & 4.76 & 0.066 & 41 \\
+\texttt{Muse-Glimmer-30B-FP8} & 704 & 0.45 & 0.21 & 0.28 & 0.146 & 0.02 & 6.17 & 0.094 & 23 \\
+\cmidrule(lr){1-10}
+\texttt{mini-swe-agent} & 1056 & 0.77 & 0.65 & 0.09 & 0.051 & 0.09 & 5.31 & 0.071 & 34 \\
+\texttt{Terminus-2} & 1056 & 0.70 & 0.60 & 0.12 & 0.080 & 0.07 & 5.38 & 0.079 & 38 \\
+\cmidrule(lr){1-10}
+\texttt{vanilla} & 528 & 0.74 & 0.62 & 0.13 & 0.076 & 0.04 & 5.42 & 0.070 & 35 \\
+\texttt{plan-first} & 528 & 0.75 & 0.66 & 0.11 & 0.052 & 0.06 & 5.47 & 0.071 & 34 \\
+\texttt{tdd} & 528 & 0.72 & 0.61 & 0.09 & 0.066 & 0.16 & 5.40 & 0.071 & 37 \\
+\texttt{maintainer} & 528 & 0.72 & 0.62 & 0.10 & 0.067 & 0.06 & 5.08 & 0.087 & 36 \\
+\texttt{best-of-2 vanilla} (pairs) & 264 & 0.76 & 0.63 & 0.10 & 0.066 & 0.05 & 5.40 & 0.069 & 71 \\
+\texttt{tdd-bo2-static} (pairs) & 264 & 0.73 & 0.60 & 0.08 & 0.061 & 0.15 & 5.36 & 0.073 & 74 \\
+\texttt{tdd-bo2-crosstest} (pairs) & 264 & 0.75 & 0.65 & 0.08 & 0.059 & 0.16 & 5.40 & 0.073 & 74 \\
+\midrule
+\multicolumn{10}{l}{\textbf{Panel B. Prespecified comparisons}} \\
+\multicolumn{4}{l}{Pre-stated hypothesis} & Layer (suite) & Obs. & Estimate & \multicolumn{2}{r}{Holm $p$ or $95\%$ CI} & Verdict \\
+\midrule
+\multicolumn{4}{l}{V1. \texttt{tdd} $>$ \texttt{vanilla} mutant kill} & \texttt{tests} (all) & 1,054 & $+0.1218$ & \multicolumn{2}{r}{Holm $0.0004$} & \textbf{Supported} \\
+\multicolumn{4}{l}{V2. \texttt{maintainer} $<$ \texttt{vanilla} complexity} & \texttt{cc\_mean} (all) & 1,055 & $-0.3438$ & \multicolumn{2}{r}{Holm $0.0004$} & \textbf{Supported} \\
+\multicolumn{4}{l}{V3. Model families differ on strict pass} & \texttt{strict} (BF) & 1,143 & $+99.8110$ & \multicolumn{2}{r}{Holm $0.0004$} & \textbf{Supported} \\
+\multicolumn{4}{l}{V4. Model families differ on missed} & \texttt{missed} (BF) & 1,149 & $+3.8072$ & \multicolumn{2}{r}{Holm $0.0004$} & \textbf{Supported} \\
+\multicolumn{4}{l}{V5. Strategies differ on missed} & \texttt{missed} (BF) & 1,149 & $+0.0880$ & \multicolumn{2}{r}{Holm $0.0298$} & \textbf{Supported} \\
+\multicolumn{4}{l}{V6. Scaffolds differ on output tokens} & \texttt{tokens\_k} (all) & 2,112 & $-3.8174$ & \multicolumn{2}{r}{Holm $0.0004$} & \textbf{Supported} \\
+\multicolumn{4}{l}{V7. \texttt{tdd} $\equiv$ vanilla pair strict ($\pm 0.10$)} & \texttt{strict} (BF) & 431 & $-0.024$ & \multicolumn{2}{r}{$[-0.076, +0.028]$} & \textbf{Supported} \\
+\multicolumn{4}{l}{V8. \texttt{tdd} $\equiv$ \texttt{vanilla} missed ($\pm 0.05$)} & \texttt{missed} (BF) & 575 & $-0.011$ & \multicolumn{2}{r}{$[-0.027, +0.004]$} & \textbf{Supported} \\
+\multicolumn{4}{l}{V9. TDD pair (CT) $>$ vanilla pair strict} & \texttt{strict} (BF) & 288 & $+0.0139$ & \multicolumn{2}{r}{Holm $1.0000$} & Inconclusive \\
+\multicolumn{4}{l}{V10. TDD pair (CT) $<$ vanilla pair missed} & \texttt{missed} (BF) & 288 & $-0.0067$ & \multicolumn{2}{r}{Holm $1.0000$} & Inconclusive \\
+\bottomrule
+\end{tabular}
+}
+\end{table}

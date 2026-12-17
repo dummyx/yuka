@@ -1,0 +1,28 @@
+\begin{table}[htbp]
+\centering\small
+\caption{Post-hoc differences in percentage points, TDD minus vanilla. Higher detection and lower missed shares are preferable. Each row covers up to 48 attempts per arm. Detection uses available runs per arm. Missed shares average differences within model and scaffold. Suite means weight tasks equally.}
+\label{tab:e57-tasks}
+\begin{tabular}{lrrrr}
+\toprule
+Task & $n$ & Detection (pp) & $n$ & Missed (pp) \\
+\midrule
+cronspec / parse & 96 & $+22.92$ & 96 & $+4.30$ \\
+gridcalc / formulas & 95 & $+10.35$ & 95 & $+0.57$ \\
+jpatch / apply & 96 & $+36.07$ & 96 & $+2.50$ \\
+ratelimit / bucket & 96 & $+11.81$ & 96 & $+0.35$ \\
+txnledger / core & 96 & $+31.25$ & 96 & $-0.45$ \\
+\addlinespace
+\textbf{Greenfield mean} & 479 & $+22.48$ & 479 & $+1.45$ \\
+\midrule
+cronspec / zones & 96 & $+5.21$ & 96 & $-3.95$ \\
+gridcalc / recalc & 96 & $+1.04$ & 96 & $+0.22$ \\
+gridcalc / restructure & 96 & $+0.66$ & 96 & $-3.58$ \\
+jpatch / sequences & 96 & $+0.97$ & 96 & $+0.07$ \\
+ratelimit / hardening & 96 & $+6.81$ & 96 & $+0.53$ \\
+txnledger / audit & 95 & $+6.55$ & 95 & $+0.15$ \\
+\addlinespace
+\textbf{Brownfield mean} & 575 & $+3.54$ & 575 & $-1.09$ \\
+\bottomrule
+\end{tabular}\par\smallskip
+Omitting each brownfield task in turn gives missed-share differences from $-1.42$ to $-0.52$ pp.
+\end{table}

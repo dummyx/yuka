@@ -1,0 +1,29 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar stacked,
+  width=0.84\linewidth,
+  height=6.6cm,
+  bar width=11pt,
+  xmin=0, xmax=100,
+  xlabel={Share of total sum of squares (\%)},
+  symbolic y coords={VM Work,Output Tokens,Ruff Lint,Duplication,Complexity,Mutant Kill,Behav. Missed,All-Step Pass},
+  ytick=data,
+  tick label style={font=\small},
+  label style={font=\small},
+  legend style={at={(0.5,1.03)},anchor=south,legend columns=6,font=\footnotesize,draw=none},
+  enlarge y limits=0.10,
+]
+\addplot[fill=blue!65!black,draw=none] coordinates {(0.7,VM Work) (1.1,Output Tokens) (6.3,Ruff Lint) (19.3,Duplication) (0.5,Complexity) (5.1,Mutant Kill) (27.2,Behav. Missed) (27.6,All-Step Pass)};
+\addplot[fill=teal!60!white,draw=none] coordinates {(52.4,VM Work) (57.1,Output Tokens) (28.9,Ruff Lint) (11.3,Duplication) (69.7,Complexity) (3.9,Mutant Kill) (34.5,Behav. Missed) (14.5,All-Step Pass)};
+\addplot[fill=orange!80!black,draw=none] coordinates {(0.0,VM Work) (10.2,Output Tokens) (0.0,Ruff Lint) (1.9,Duplication) (0.7,Complexity) (1.4,Mutant Kill) (0.4,Behav. Missed) (0.2,All-Step Pass)};
+\addplot[fill=red!70!black,draw=none] coordinates {(0.7,VM Work) (0.4,Output Tokens) (1.3,Ruff Lint) (2.1,Duplication) (4.9,Complexity) (45.1,Mutant Kill) (0.4,Behav. Missed) (0.4,All-Step Pass)};
+\addplot[fill=violet!45!white,draw=none] coordinates {(11.6,VM Work) (15.9,Output Tokens) (23.5,Ruff Lint) (17.8,Duplication) (7.8,Complexity) (22.9,Mutant Kill) (17.1,Behav. Missed) (12.2,All-Step Pass)};
+\addplot[fill=gray!35!white,draw=none] coordinates {(34.6,VM Work) (15.4,Output Tokens) (40.0,Ruff Lint) (47.7,Duplication) (16.4,Complexity) (21.5,Mutant Kill) (20.5,Behav. Missed) (45.0,All-Step Pass)};
+\legend{Model, Chain, Scaffold, Strategy, Interactions, Within cell}
+\end{axis}
+\end{tikzpicture}
+\caption{Descriptive sequential sums of squares for E44. We enter model, chain, scaffold and strategy in that order, then their interactions. Missing observations vary by measure, so order can matter. Within-cell variation includes run-to-run differences.}
+\label{fig:anova-ss}
+\end{figure}

@@ -1,0 +1,27 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar=7pt,
+  width=0.95\linewidth,
+  height=5.6cm,
+  bar width=11pt,
+  ymin=0, ymax=100,
+  ylabel={Strict hidden-suite pass rate (\%)},
+  symbolic x coords={E54 Static,E54 CT,E54 Oracle,E55 Static,E55 CT,E55 Oracle},
+  xtick=data,
+  nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}},
+  every node near coord/.append style={font=\scriptsize,anchor=south,text=black,inner sep=1pt},
+  legend style={at={(0.5,1.03)},anchor=south,legend columns=2,font=\small,draw=none},
+  tick label style={font=\footnotesize},
+  label style={font=\small},
+  enlarge x limits=0.11,
+]
+\addplot[fill=red!70!black,draw=none] coordinates {(E54 Static,47.5) (E54 CT,63.7) (E54 Oracle,81.2) (E55 Static,61.1) (E55 CT,62.5) (E55 Oracle,87.5)};
+\addplot[fill=blue!65!black,draw=none] coordinates {(E54 Static,61.3) (E54 CT,61.3) (E54 Oracle,82.5) (E55 Static,72.2) (E55 CT,72.2) (E55 Oracle,87.5)};
+\legend{TDD (2 attempts), Vanilla (2 attempts)}
+\end{axis}
+\end{tikzpicture}
+\caption{Static selection, mutual cross-testing (CT) and the hidden-test oracle. Cross-testing was exploratory in E54 and specified in advance in E55. The studies differ in task mix. Only the first two selection rules are available to an agent.}
+\label{fig:verification-gap}
+\end{figure}
