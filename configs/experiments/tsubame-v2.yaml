@@ -1,0 +1,61 @@
+# Benchmark v2: Controlled 1-step Greenfield (5) + Frozen-Reference Brownfield (6) Multi-Family Matrix on TSUBAME.
+# Prepared 2026-12-08 after E44 completion (125.24 pt balance, queue empty) and E50/E51/E52/E54 readouts.
+#
+# Run once per 1-GPU (node_q=1, TP=1, 131,072 context) model family:
+#   1. Qwen/Qwen3.8-27B-FP8                configs/tsubame/models/qwen3.8-27b-fp8-rmed.env   (Alibaba Qwen, dense FP8)
+#   2. thinkingmachines/Inkling-2-Mini     configs/tsubame/models/inkling-2-mini.env         (Thinking Machines, looped MoE)
+#   3. RedHatAI/Muse-Glimmer-30B-FP8-block configs/tsubame/models/muse-glimmer-30b-fp8.env   (Meta, dense FP8)
+#
+# Calibration pilot first (YUKA_N_ATTEMPTS=2, ~1.5 pt per new model) after user-submitted free 3-min trials
+# (job_gpu_trial_inkling.sh, job_gpu_trial_muse.sh) and CPU rehearsal (job_rehearsal.sh, including Part 11 v2 oracle).
+# Full run: YUKA_N_ATTEMPTS=8 (or 10), ~5.8-7.5 pt/model across all 11 tasks x 2 scaffolds x 4 strategies.
+# Pre-registered statements: configs/experiments/tsubame-v2-statements.json (read by scripts/v2_profile.py).
+#
+# Before launching: materialize tasks/v2-greenfield -> build/tasks/v2-greenfield and
+# tasks/v2-brownfield -> build/tasks/v2-brownfield against $SIF_DIR.
+name: tsubame-v2
+description: Benchmark v2 controlled 1-step greenfield (5) + frozen-reference brownfield (6) multi-family matrix on TSUBAME (131k context, budgeted regime).
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-8}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-2}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0   # 7200 s backstop; token/turn budgets below are the binding limits
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/v2-greenfield
+  - path: build/tasks/v2-brownfield
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {thinking_token_budget: 8192}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {thinking_token_budget: 8192}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, plan-first, tdd, maintainer]

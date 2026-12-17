@@ -1,0 +1,105 @@
+[
+  {
+    "id": "V1",
+    "text": "TDD leaves tests that detect more defect mutants than vanilla across all three model families",
+    "kind": "difference",
+    "direction": "+",
+    "layer": "tests",
+    "factor": "strategy",
+    "groups": ["tdd", "vanilla"],
+    "strata": ["model", "scaffold", "task"]
+  },
+  {
+    "id": "V2",
+    "text": "Maintainer writes lower cyclomatic complexity than vanilla across all three model families",
+    "kind": "difference",
+    "direction": "-",
+    "layer": "cc_mean",
+    "factor": "strategy",
+    "groups": ["maintainer", "vanilla"],
+    "strata": ["model", "scaffold", "task"]
+  },
+  {
+    "id": "V3",
+    "text": "Model families differ in strict hidden-suite pass on the brownfield suite",
+    "kind": "omnibus",
+    "layer": "strict",
+    "factor": "model",
+    "groups": ["qwen3.8-27b-fp8-rmed", "inkling-2-mini", "muse-glimmer-30b-fp8"],
+    "strata": ["scaffold", "strategy", "task"],
+    "suite": "brownfield"
+  },
+  {
+    "id": "V4",
+    "text": "Model families differ in stated behaviours missed on the brownfield suite",
+    "kind": "omnibus",
+    "layer": "missed",
+    "factor": "model",
+    "groups": ["qwen3.8-27b-fp8-rmed", "inkling-2-mini", "muse-glimmer-30b-fp8"],
+    "strata": ["scaffold", "strategy", "task"],
+    "suite": "brownfield"
+  },
+  {
+    "id": "V5",
+    "text": "Strategies differ in stated behaviours missed on the brownfield suite",
+    "kind": "omnibus",
+    "layer": "missed",
+    "factor": "strategy",
+    "groups": ["vanilla", "plan-first", "tdd", "maintainer"],
+    "strata": ["model", "scaffold", "task"],
+    "suite": "brownfield"
+  },
+  {
+    "id": "V6",
+    "text": "Scaffolds differ in output tokens per step across all three model families",
+    "kind": "difference",
+    "layer": "tokens_k",
+    "factor": "scaffold",
+    "groups": ["mswea", "terminus2"],
+    "strata": ["model", "strategy", "task"]
+  },
+  {
+    "id": "V7",
+    "text": "Best-of-2 vanilla and single-run TDD equivalence on brownfield strict pass (margin ±0.10)",
+    "kind": "equivalence",
+    "layer": "strict",
+    "factor": "strategy",
+    "groups": ["tdd", "best-of-2"],
+    "strata": ["model", "scaffold", "task"],
+    "suite": "brownfield",
+    "margin": 0.10
+  },
+  {
+    "id": "V8",
+    "text": "TDD and vanilla equivalence on brownfield behaviours missed (margin ±0.05)",
+    "kind": "equivalence",
+    "layer": "missed",
+    "factor": "strategy",
+    "groups": ["tdd", "vanilla"],
+    "strata": ["model", "scaffold", "task"],
+    "suite": "brownfield",
+    "margin": 0.05
+  },
+  {
+    "id": "V9",
+    "text": "Mutual cross-test best-of-2 TDD outperforms best-of-2 vanilla on brownfield strict pass",
+    "kind": "difference",
+    "direction": "+",
+    "layer": "strict",
+    "factor": "strategy",
+    "groups": ["tdd-bo2-crosstest", "best-of-2"],
+    "strata": ["model", "scaffold", "task"],
+    "suite": "brownfield"
+  },
+  {
+    "id": "V10",
+    "text": "Mutual cross-test best-of-2 TDD misses fewer brownfield behaviours than best-of-2 vanilla",
+    "kind": "difference",
+    "direction": "-",
+    "layer": "missed",
+    "factor": "strategy",
+    "groups": ["tdd-bo2-crosstest", "best-of-2"],
+    "strata": ["model", "scaffold", "task"],
+    "suite": "brownfield"
+  }
+]
