@@ -1,0 +1,38 @@
+# Dedicated vLLM OpenAI serving profile for Meta Muse-Glimmer-30B on TSUBAME (Apptainer).
+# Keeps configs/serving/tsubame-vllm.yaml untouched while other models are queued/running.
+# Passes --reasoning-config (VLLM_REASONING_CONFIG) required by vLLM v0.35.0's ReasoningConfig
+# because MuseGlimmerReasoningParser uses channel-scoped reasoning (` to=self<|message|>` .. `<|eom|>`)
+# rather than `<think>...</think>` and therefore does not auto-populate reasoning_start_str/end_str.
+name: configs/tsubame/models/muse-glimmer-vllm.yaml
+description: vLLM OpenAI server via Apptainer on TSUBAME for Muse-Glimmer-30B (includes --reasoning-config for channel-scoped thinking_token_budget).
+backend: vllm
+launcher: apptainer
+sif: ${VLLM_SIF:-${SIF_DIR}/vllm-openai.sif}
+model_path: ${VLLM_MODEL}
+served_model_name: ${VLLM_SERVED_NAME}
+host: 127.0.0.1
+port: ${VLLM_PORT:-auto}
+tensor_parallel: ${VLLM_TP:-1}
+ready_timeout_sec: 2400
+probe_extra_body: ${VLLM_PROBE_EXTRA_BODY:-}
+scratch_dir: ${YUKA_SERVE_SCRATCH}
+binds:
+  - ${HF_HOME}:/root/.cache/huggingface
+  - ${MODELS_DIR}:${MODELS_DIR}
+  - ${T4TMPDIR}:${T4TMPDIR}
+env:
+  HF_HOME: /root/.cache/huggingface
+  HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+  VLLM_LOGGING_LEVEL: INFO
+args:
+  max-model-len: ${VLLM_MAX_MODEL_LEN:-131072}
+  max-num-seqs: ${VLLM_MAX_NUM_SEQS:-32}
+  reasoning-parser: ${VLLM_REASONING_PARSER:-muse_glimmer}
+  reasoning-config: ${VLLM_REASONING_CONFIG:-}
+  enable-auto-tool-choice: true
+  tool-call-parser: ${VLLM_TOOL_PARSER:-muse_glimmer}
+  gpu-memory-utilization: ${VLLM_GPU_MEM:-0.90}
+  default-chat-template-kwargs: ${VLLM_CHAT_TEMPLATE_KWARGS:-}
+  generation-config: ${VLLM_GENERATION_CONFIG:-auto}
+  limit-mm-per-prompt: ${VLLM_LIMIT_MM_PER_PROMPT:-}
+  speculative-config: ${VLLM_SPECULATIVE_CONFIG:-}
