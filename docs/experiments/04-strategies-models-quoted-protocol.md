@@ -1744,3 +1744,53 @@ was empty at 12:24 JST. SHA-256 matched the local copies of the submission wrapp
 priority. At 12:26 JST both jobs were queued. Job 9689599 targets mini-swe-agent (4 h, 25 trials)
 and 9689600 targets Terminus-2 (7 h, 26 trials). Both request `node_q=1`. The group ledger showed
 a combined 2.20 pt deposit and a 124.03 pt balance. The E44 outcome analysis remains blinded.
+
+<a id="e44-result-2026-12-08"></a>
+
+### E44 completion and result, 2026-12-08
+
+**Completion and settlement.** Both `resume3` jobs finished cleanly on 2026-12-06 inside walltime:
+- **9689599** (`mswea-resume3`, `node_q=1`, `h_rt=04:00:00`, `r1n10`): `10:05:50–12:02:50 JST` (1 h 57 min, `exit_status 0`), all 4 cells `rc=0`, all 25 resumed trials finished (`24/24` trials per cell, 0 remaining `EnvironmentStartTimeoutError` / `CancelledError`).
+- **9689600** (`terminus2-resume3`, `node_q=1`, `h_rt=07:00:00`, `r7n11`): `12:25:50–14:34:46 JST` (2 h 09 min, `exit_status 0`), all 4 cells `rc=0`, all 26 resumed trials finished (`24/24` trials per cell, 0 remaining `EnvironmentStartTimeoutError` / `CancelledError`).
+- Both job logs passed `/health`, `tools` probe, and `thinking_token_budget: 8192` enforcement. Points settled to **125.24 pt balance, 0.00 pt deposit** (0.99 pt total across 9689599 and 9689600, matching the charging rule).
+
+**Data integrity.** All 16 job directories (`384` trials: `320` chain runs, `64` `hello-yuka` canaries) were fetched (`build/e44_tsubame-matrix-quote.tar.gz`) with `0` top-level exceptions. Canaries: `52/64` rewarded `1`; all `12` non-1 canaries are under `maintainer` (`mswea × 35B-A3B` 4/4, `terminus2 × 35B-A3B` 4/4, `terminus2 × 27B` 4/4), and every one passed `1/2` tests and failed only `test_function` with `ValueError` on `n=0` (the known `maintainer` over-validation). Twenty-six steps across the 320 chains have no `reward.json` (`3` on `27B`, `23` on `35B-A3B`: `17` `VerifierTimeoutError`, `8` `MemoryLimitExceededError`, `1` `NonZeroAgentExitCodeError`). Fourteen steps have a verifier reward but a failed Harbor workspace download (`5` at the evaluated `PROBED` step: `mswea × 35B-A3B × maintainer` cronspec `zones` ×1, `mswea × 27B × maintainer` txnledger `persistence` ×3, `terminus2 × 27B × tdd` txnledger `persistence` ×1; plus `9` at `txnledger/audit`, which is descriptive only). Outputs: `analysis/tsubame-matrix-quote/{probes.csv, report.md, profile.md, profile.csv, profile_lost_as_missed.md, profile_lost_as_missed.csv, perf_chains.csv}`.
+
+**The four statements made before submission** (on the four chains with a probe suite at submission: `ratelimit`, `txnledger`, `jpatch`, `gridcalc`; `256` of `320` chain runs; 20,000 stratified label permutations, two-sided, Holm at 0.05; reported under both the E47 rule [`n = 252` non-lost] and `--lost-as-missed` [`n = 256`]):
+
+| statement | statistic | E47 rule value (raw p / Holm p) | `--lost-as-missed` value (raw p / Holm p) | Holm at 0.05 |
+|---|---|---|---|---|
+| 1. tdd's tests detect more mutants than vanilla's | `tdd − vanilla` | **+0.295** (`0.000050` / `0.000200`) | **+0.290** (`0.000050` / `0.000200`) | **holds** (both) |
+| 2. strategies differ in behaviours missed | between-strategy SS | `+0.109` (`0.2576` / `0.5153`) | `+0.219` (`0.1287` / `0.2574`) | **not shown** (both) |
+| 3. scaffolds differ in behaviours missed | `mswea − terminus2` | `-0.021` (`0.2993` / `0.5153`) | `-0.009` (`0.7118` / `0.7118`) | **not shown** (both) |
+| 4. models differ in behaviours missed | `35B-A3B − 27B` | **+0.293** (`0.000050` / `0.000200`) | **+0.265** (`0.000050` / `0.000200`) | **holds** (both) |
+
+Both missing-workspace rules give the exact same verdicts on all four pre-registered statements.
+
+**Quality profile by factor (all five chains, `320` chain runs, E47 rule; description only, not tested):**
+
+| factor level | chains | every step passed | steps passed | behaviours missed, share (sd) | mutants their tests detect, share (sd) | SLOC | function length | complexity | duplication | lint findings | output tokens per chain (k) | steps not ended normally |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `qwen3.8-27b-fp8-rmed` | 160 | 92/160 | 418/544 | 0.11 (0.16) | 0.13 (0.18) | 600 | 16.7 | 5.5 | 0.021 | 18.8 | 132 | 19 |
+| `qwen3.6-35b-a3b-tp1` | 160 | 13/160 | 139/544 | 0.43 (0.34) | 0.06 (0.13) | 685 | 19.1 | 5.7 | 0.088 | 37.5 | 148 | 49 |
+| `mswea` | 160 | 56/160 | 286/544 | 0.25 (0.30) | 0.11 (0.18) | 650 | 17.8 | 5.4 | 0.044 | 28.0 | 116 | 22 |
+| `terminus2` | 160 | 49/160 | 271/544 | 0.29 (0.32) | 0.07 (0.14) | 636 | 18.0 | 5.8 | 0.065 | 28.3 | 165 | 46 |
+| `maintainer` | 80 | 27/80 | 140/272 | 0.26 (0.30) | 0.05 (0.11) | 732 | 18.0 | 4.9 | 0.044 | 22.6 | 147 | 21 |
+| `plan-first` | 80 | 24/80 | 138/272 | 0.24 (0.30) | 0.03 (0.07) | 661 | 18.4 | 5.9 | 0.057 | 34.4 | 143 | 14 |
+| `tdd` | 80 | 30/80 | 146/272 | 0.30 (0.33) | 0.28 (0.20) | 563 | 17.0 | 5.5 | 0.045 | 28.0 | 139 | 16 |
+| `vanilla` | 80 | 24/80 | 133/272 | 0.28 (0.32) | 0.01 (0.05) | 615 | 18.0 | 6.0 | 0.071 | 27.7 | 133 | 17 |
+
+**By model and strategy (description):**
+- **`qwen3.8-27b-fp8-rmed` (40 chains per strategy):** `tdd` passed `27/40` chains (`116/136` steps, `0.34` mutant kill, `0.11` missed, `507` SLOC, `0.012` dup, `139k` tok), `maintainer` `23/40` (`100/136`, `0.09` kill, `0.10` missed, lowest complexity `4.8`, `703` SLOC, `139k` tok), `plan-first` `21/40` (`99/136`, `0.07` kill, lowest `0.08` missed, `131k` tok), `vanilla` `21/40` (`103/136`, `0.02` kill, `0.14` missed, `121k` tok). By chain (32 each): `ratelimit` `29/32`, `jpatch` `20/32`, `txnledger` `18/32`, `cronspec` `18/32`, `gridcalc` `7/32`.
+- **`qwen3.6-35b-a3b-tp1` (40 chains per strategy):** at the whole-chain floor on four of five chains (`0/32` on `cronspec`, `gridcalc`, `jpatch`, `txnledger`; `13/32` on `ratelimit`; `0/96` steps on `gridcalc`). Despite sitting near the floor on correctness (`3/40` to `4/40` per strategy), `tdd` still lifted mutant detection to `0.21` against `0.00` for every other strategy.
+- **Scaffolds within `27B`:** `mswea` passed `52/80` chains (`216/272` steps) at `96k` output tokens/chain and `5` abnormal steps; `terminus2` passed `40/80` (`202/272` steps) at `169k` output tokens/chain and `14` abnormal steps.
+
+**Descriptive Benchmark v2 offline layers on E44 (added 2026-12-08, not pre-registered):**
+- **PEP 669 + `tracemalloc` algorithmic scaling (`analysis/tsubame-matrix-quote/perf_chains.csv`, `276/320` cleanly scored, `3` timeouts, `32` missing end-step workspaces, `9` syntax/import/runtime errors):**
+  - On spec-implied scaling steps (`ratelimit/hardening`, `cronspec/zones`, `gridcalc/restructure`), `27B` was superlinear in `22/93` (`23.7%`: `22/32` on `ratelimit/hardening`, `0/32` on `cronspec/zones`, `0/29` on `gridcalc/restructure`), and `35B-A3B` in `18/68` (`26.5%`: `13/31` on `ratelimit/hardening`, `0/22` on `cronspec/zones`, `5/15` on `gridcalc/restructure`). Across strategies: `vanilla 12/40 (30.0%)`, `tdd 10/37 (27.0%)`, `maintainer 9/41 (22.0%)`, `plan-first 9/43 (20.9%)`.
+  - On unprompted chains (`txnledger/audit`, `jpatch/sequences`, where the reference itself has `I(5N)/I(N) = 23.47` and `22.74`), `95.1%` (`35B-A3B`) and `98.2%` (`27B`) of readable end states were superlinear (`maintainer` had `4/32` non-superlinear runs via cached running balances).
+- **Offline `best-of-2 vanilla` (`Q5`, 20 consecutive vanilla pairs per model using the blind static selector `abnormal_steps → non-empty code → fewer Ruff violations → lower duplication`):**
+  - On `27B`: `best-of-2 vanilla` reached `12/20 (60.0%)` whole-chain pass (`56/68` steps, `0.080` missed) at `241k` output tokens (`oracle@2`: `16/20 = 80.0%`), matching or exceeding single-run `vanilla` (`52.5%`) and `plan-first` (`52.5%`), trailing `tdd` (`67.5%` at `139k` tokens) in this sample, while leaving mutant detection at `0.026` (vs `tdd` `0.339`) and spec-implied superlinear rate unchanged (`3/12 = 25%`).
+  - On `35B-A3B`: `best-of-2 vanilla` stayed at the floor (`2/20 = 10.0%`, equal to `oracle@2`), `missed = 0.402`, `tests = 0.000`, at `292k` tokens.
+
+**Limits.** Both models belong to one family (Qwen) and the second model (`35B-A3B`) is at the whole-chain floor on four of five chains; cross-family generalization requires competent non-Qwen open-weight families (`Inkling-2-Mini`, `Muse-Glimmer-30B-FP8`) in Benchmark v2. Single-cell sample size is `n = 4` chains per chain, so only main effects are tested; the descriptive `27B` `tdd` pass-rate advantage is unconfirmed here and contrasts with E54's pre-registered `prg` null on `txnledger/audit`. Five evaluated workspaces were lost by Harbor's download path (though both missingness rules agree on every tested statement). The 51 outage-resumed `35B-A3B` trials ran 5 days after the rest of the `35B-A3B` half on identical locked task digests and serving configuration.

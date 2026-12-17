@@ -574,3 +574,270 @@ uncalibrated scaffolds. [Full calibration](../../analysis/prg-v2-brown/report.md
 **Design consequence.** E54 uses only fresh `txnledger/audit` runs for its PRG comparison.
 The three tasks that missed the gate require separate calibration under the TSUBAME protocol
 before a confirmatory claim there. The E50 sample and the E44 matrix remain separate.
+
+<a id="e54-readout"></a>
+
+### E54 read-out, 2026-12-08 — equal-budget best-of-two TDD versus vanilla
+
+**Completion and verification.** All `80` temporal blocks (`160` Harbor jobs, `320` fresh Terminus-2 attempts on `txnledger/audit`) finished on `prg` on `2026-12-07 09:18 JST` and were synced locally (`jobs/prg-audit-sampling-*`). `scripts/audit_sampling_readout.py` froze blind selection (`analysis/prg-audit-sampling/selection.json`) before reading any verifier reward. Re-running the full readout into a separate directory produced byte-identical `selection.json` (`sha256:f99256bf49039398ead84f68ab7cbfa95c89d77896781466415715ca061ac19a`), `pairs.csv` (`sha256:729c7790098b62236f2248e2a0282cf45fa9a5cc755cc12286a3602526d72353`), and `report.md` (`sha256:e52e2148466891f1160214c17e323e15c308d9bf4fcf96905edaf41a74daffaa`).
+
+**Pre-registered confirmatory endpoint (`80/80` complete blocks, `0` missing outcomes):**
+
+| Metric | TDD (best-of-2) | Vanilla (best-of-2) | Contrast (TDD − Vanilla) |
+|---|---:|---:|---:|
+| Selected strict pass | **38 / 80 (47.5%)** | **49 / 80 (61.25%)** | **−0.1375 (−13.75 pp)** |
+| Discordant pairs | 16 TDD-only | 27 Vanilla-only | 43 discordant |
+| Two-sided exact permutation p | — | — | `0.126289` (threshold `0.025`) |
+| Paired Clopper–Pearson TOST bounds (at 0.025) | — | — | `[-0.3580, +0.0965]` vs `±0.15` |
+| Missingness bounds over all 80 blocks | — | — | `[-0.1375, -0.1375]` (0 missing) |
+| Combined output tokens (80/80 complete pairs) | 7,512,448 (`93.9k`/pair) | 7,452,954 (`93.2k`/pair) | `+0.8%` |
+| Attempt endings (160 attempts per arm) | `148` finished, `12` budget | `148` finished, `12` budget | identical |
+
+- **Confirmatory verdicts:** **Directional superiority supported: `False`.** **Equivalence supported: `False`.** Under equal attempt budgets, identical normal-ending rates (`92.5%` each), and matched realized token usage (`<1%` difference), two-attempt TDD with static blind selection did not improve delivered strict correctness over two-attempt vanilla (point estimate `−13.75 pp`, `p = 0.126`). Although the upper TOST bound (`+9.65 pp < +15 pp`) rules out a practical `+15 pp` TDD advantage on this task and protocol, the lower bound (`−35.80 pp`) leaves equivalence unestablished. Scope is `txnledger/audit`, `Terminus-2`, `27B NVFP4`, `65,536`-token context (`prg`). [Confirmatory report](../../analysis/prg-audit-sampling/report.md) and [paired outcomes](../../analysis/prg-audit-sampling/pairs.csv).
+
+**Descriptive diagnostics (post-hoc, not confirmatory):**
+1. **Latent solvability vs blind-selector failure (the verification gap).** At the attempt level (`160` each), `tdd` passed `87/160 (54.4%)` and `vanilla` passed `94/160 (58.8%)`. Oracle `pass@2` was nearly identical (`65/80 = 81.2%` TDD vs `66/80 = 82.5%` vanilla; split blocks with one pass and one fail: `43` TDD, `38` vanilla). Almost every failed attempt failed a single hidden test: `test_malformed_links_raise_format_error[reverses-self]` (`70/73` failed TDD attempts, `63/66` failed vanilla attempts).
+2. **Why Ruff anti-selected passing TDD attempts.** On `tdd` split blocks (`43`), the static selector picked the passing attempt only **`16/43 (37.2%)`** of the time — pulling selected TDD (`47.5%`) *below* single-attempt TDD (`54.4%`)! Specifically, when both TDD attempts finished normally (`36` split blocks), the **passing** implementation had **more** Ruff findings in `22` blocks vs fewer in `11` (`3` ties; driven by `E501` line length `277` vs `250` and `SIM102`/`SIM110` from adding the extra malformed-link validation checks). Across both arms (`66` finished split blocks), fewer Ruff findings selected the passing implementation only `27/61 (44.3%)` of the time when non-tied — showing that static style/lint counts are negatively or un-correlated with defensive edge-case correctness.
+3. **Other quality layers on the 80 selected changes per arm (`analysis/prg-audit-sampling/selected_layers.csv`):** `tdd` missed `0.0206` (`sd = 0.0196`; `0.0070` among passing) vs `vanilla` `0.0167` (`sd = 0.0156`; `0.0077` among passing), with `0` probe errors. On mutant detection (`14` `audit` mutants, `11` in earlier steps), `tdd`'s selected changes killed `0.0911` (`sd = 0.1016`) vs `vanilla`'s `0.0054` (`sd = 0.0296`, `17×` lower).
+4. **Exploratory post-hoc check: unprivileged mutual cross-testing across independent TDD siblings.** Because TDD leaves self-passing test suites while vanilla leaves >1 test in only `16/160` attempts, we checked offline whether running Attempt A's tests against Attempt B's code (and vice versa — zero hidden tests, zero extra LLM tokens) closes the verification gap on the exact same E54 blocks:
+   - On `tdd` (`40` split blocks where both attempts had valid self-passing suites), the **failing** sibling failed ≥1 of the passing sibling's tests in **`26/40 (65.0%)`** blocks, while the passing sibling failed ≥1 of the failing sibling's tests in only **`5/40 (12.5%)`** blocks.
+   - Ranking finished siblings by mutual cross-test pass fraction (falling back to static on ties) decided `25` TDD split blocks with **`21/25 (84.0%)` accuracy**, lifting TDD's delivered strict pass rate from **`38/80 (47.5%)` → `51/80 (63.8%)`** (`+16.25 pp` over static-selected TDD), while leaving the `vanilla` control unchanged (`49/80 = 61.25%`; cross-test fired on only `3` split blocks). Because this selector rule was inspected after reading E54, it is strictly **exploratory** and requires fresh pre-registered confirmation before any efficacy claim.
+
+<a id="e55"></a>
+
+## E55 · Does unprivileged mutual cross-testing close the verification gap in two-attempt TDD?
+
+**Registered on 2026-12-08 before generating any E55 attempts.** E54 showed that under a static-analyzer blind selector (`ending → code → Ruff → dup`), equal-budget two-attempt TDD did not improve strict correctness over two-attempt vanilla (`38/80` vs `49/80`), while exploratory re-analysis on E54 and E44 (`27B`) suggested that static lint counts anti-selected passing TDD code and that **unprivileged mutual cross-testing** between two independent TDD siblings lifted delivered strict correctness (`38/80 → 51/80` in E54; `4/4` non-tied splits across four other chains in E44 `27B`). E55 tests this mechanism confirmatively on **100% fresh blocks** across three distinct tasks spanning brownfield maintenance and greenfield implementation. No E50, E52, or E54 runs enter E55.
+
+- **Tasks (three tasks calibrated off floor and off ceiling on PRG Terminus-2 with `>90%` normal endings):**
+  1. `txnledger__from-persistence__reference` (`audit`, brownfield, `tasks/v2-brownfield`; E50/E54 calibrated: `54–59%` attempt pass, `92.5%` normal endings).
+  2. `jpatch` (`apply`, greenfield, `tasks/v2-greenfield`; E42/E48/E52 calibrated: `62–88%` attempt pass, `97%` normal endings, `16` defect mutants).
+  3. `gridcalc` (`formulas`, greenfield, `tasks/v2-greenfield`; E36/E49/E52 calibrated: `~57–71%` Terminus-2 attempt pass, `>90%` normal endings, `19` defect mutants).
+- **Design.** `72` temporal blocks (`24` blocks per task, interleaved round-robin `audit → apply → formulas` across blocks `b001..b072` so temporal drift cannot confound any task). Within each block, arm order (`tdd` vs `vanilla`) is drawn independently via Python `Random(20261208)`. Each arm runs two fresh concurrent Terminus-2 attempts on `prg` (`RadixArk/Qwen3.8-27B-NVFP4`, `65,536` context, identical E50/E54 settings and budgets: 60 turns, 150k output tokens/attempt, 16,384/reply; locked TDD prompt `sha256:8e47e89321c43f35f2512f96a7646b3d7798b0298483d44b75abacd2e0820977`). Total: `144` Harbor jobs, `288` fresh attempts (~`40` GPU hours on `prg`, `0.00` TSUBAME points).
+- **Symmetric unprivileged selectors (frozen into `selection.json` before reading any hidden verifier reward):**
+  - *Static blind selector (`E54` baseline):* `ending == "finished" → has_code → fewer Ruff findings → lower duplication → earlier start → trial ID`.
+  - *Mutual cross-test selector (applied symmetrically to **both** `tdd` and `vanilla`!):* require `ending == "finished"` and `has_code` first; if both siblings finished with code, run pure, repository-agnostic, zero-shim `pytest` (`PYTHONHASHSEED=0`, 30 s timeout) of each sibling's `tests/` against its own code and against the other sibling's workspace (copying workspace without `tests/` + sibling `tests/`). If both siblings have valid self-passing test suites (`n_self > 1` and `passed_self == n_self`), select the sibling with the strictly higher pass fraction under the other sibling's tests (tolerance `1e-9`); otherwise fall back to the static blind selector. Zero hidden tests, zero extra LLM tokens, zero task-specific shims.
+- **Pre-registered confirmatory family (total `α = 0.05` split equally: `0.025` Holm over four directional tests + `0.025` paired Clopper–Pearson TOST against `±0.15` on S2):**
+  1. **S1 (Within-TDD paired selector superiority, strict pass):** on the `72` fresh TDD pairs, the mutual cross-test selector achieves a higher strict pass rate than the static blind selector (exact two-sided paired sign test on discordant pairs; directional requires `wins > losses`).
+  2. **S2 (Equal-budget symmetric cross-test TDD vs vanilla, strict pass + TOST):** with both arms using the identical mutual cross-test selector, TDD passes strictly more often than vanilla (exact two-sided paired sign test on discordant blocks; directional requires `wins > losses`), alongside paired Clopper–Pearson TOST bounds (`0.0125` one-sided per component) against `±0.15`.
+  3. **S3 (Non-target quality layer: stated probe behaviours missed):** cross-test-selected TDD misses fewer stated probe behaviours than cross-test-selected vanilla (paired within-block sign-flip permutation, 20,000 draws, seed `20261208`; directional requires `tdd − vanilla < 0`).
+  4. **S4 (Mutant-killing tests left):** cross-test-selected TDD leaves tests detecting a larger share of reference defect mutants than cross-test-selected vanilla (paired within-block sign-flip permutation, 20,000 draws, seed `20261208`; directional requires `tdd − vanilla > 0`).
+- **Missingness & verification:** No interim outcome reads or efficacy stopping. All `72` blocks must complete before `scripts/crosstest_sampling_readout.py` unblinds rewards; any missing selected outcome withholds confirmatory claims and reports worst/best-case bounds over all `72` blocks. Runner: `scripts/prg/crosstest_sampling.py`; readout: `scripts/crosstest_sampling_readout.py` (unit-tested in `tests/test_crosstest_readout.py` before launch). Oracle gate (`prg-crosstest-oracle`) verifies `reward == 1` and `.git/HEAD` on all three tasks in Docker before block 1 starts. Scope is `prg` (`27B NVFP4`, `65,536` context, `Terminus-2`); never pooled with TSUBAME.
+
+**Launch, 2026-12-09 at 17:48 JST (2026-12-08 UTC).** PRG served `RadixArk/Qwen3.8-27B-NVFP4` (`healthy: true` at `http://127.0.0.1:30002/v1`). Staged `scripts/prg/crosstest_sampling.py` matched the local SHA-256 (`ff65c3eb2708d597278254518b60ce528fef140f8cdb3ff9790c4afc67d25c76`). `prg-crosstest-oracle` passed `3/3` tasks in git workspaces with locked digests: `audit` (`sha256:d162ff1105ade2c6f02012ac102801a87a2f07002316f8c499cad64deb931ab7`), `apply` (`sha256:843c727e0c8bed2a6d957a82768d3d22da6ec4a385e78e320bf7b97d3a20c26b`), and `formulas` (`sha256:750c0d972317d339b74b926154ccc38513cb7706c12a190df7057aee43d53ca9`). Block 1 (`audit`, `vanilla` first) started cleanly with two concurrent trials and RTX 5090 sampled at `100%` utilization (`30,173 / 32,607 MiB`, PID `3949065`, log `logs/prg-crosstest-sampling.out`). Outcomes remain blinded until all `72` blocks finish.
+
+<a id="v2-tsubame-pilot"></a>
+
+## TSUBAME Benchmark v2 Staging, Rehearsal, & Calibration Pilot (`2026-12-09`)
+
+- **Staging (`9738711`, `cpu_16=1`, `2026-12-09 21:02–21:10 JST`, `exit 0`, `~0.01 pt`):** Staged `vllm-openai-v0.35.0.sif` (`9.2 GB`), `thinkingmachines/Inkling-2-Mini` (`19 GB`), and `RedHatAI/Muse-Glimmer-30B-FP8-block` (`33 GB`) persistently in `$HOME/yuka-gs` (`102 / 125 GB` used after clearing retired `Qwen3.6-35B-A3B`).
+- **Singularity `bootstrap.sh` fix & CPU rehearsal (`9738714` → `9740484`):** First rehearsal `9738714` hit `h_rt=01:30:00` (`exit 137`) during Part 11 (`8/11` v2 tasks passed `reward=1.0`, `3/11` + `6/30` in Part 4 hung on Harbor 0.25.0's unconditional `apt-get update -qq`). Added `yuka.harbor.envs:SingularityPrebaked` (`src/yuka/harbor/envs.py`, auto-wired for `type: singularity` in `src/yuka/matrix.py`) skipping `apt-get update` when `/opt/harbor-server`, `tmux`, and `asciinema` are pre-baked. Rehearsal **`9740484`** (`cpu_4=1`, `2026-12-10 00:28:40–01:17:23 JST`, `48 min 38 s`) **PASSED all 11 parts with `0 failure(s)`**: Part 4 (`30` trials) dropped from `35 min` / `6` timeouts to `5 min 00 s` / `0` exceptions; Part 11 (`tsubame-rehearsal-v2`) completed `11/11` tasks (`5` greenfield + `6` brownfield) in `1 min 31 s` with `reward=1`, `0` exceptions, `0` swap leftovers.
+- **Stage A GPU smoke & Stage B Calibration Pilot (`configs/experiments/tsubame-v2-pilot.yaml`, `n=2`, description only, submitted with user OK on `2026-12-10 00:28–01:58 JST`; `6.62 pt` deposit, `118.58 pt` balance):**
+  - **`9740483`** (`scripts/tsubame/job_gpu_smoke_v2.sh`, `gpu_1=1`, `h_rt=00:08:00`, ran `01:58:14–02:04:52 JST` on `r17n4`, `397.7 s`, `~0.02 pt` settled):
+    - **`Inkling-2-Mini` — VERIFIED PASS:** loaded `18.24 GiB` in `27.58 s`; **`63.49 GiB` KV cache = `430,761` tokens (`3.29×` 131k)**; `82,771 / 95,830 MiB` VRAM; `reasoning_effort='medium'`; `temperature=1.0`; `tools` probe `0.9 s` PASS; **`thinking_token_budget` enforcement CONFIRMED** (`budget: 64`, `finish_reason: "stop"`, `296` reasoning chars, `549` content chars).
+    - **`Muse-Glimmer-30B-FP8-block` — PARTIAL PASS (`timeout 220`, `rc=124`):** loaded `32.39 GiB` in `32.60 s`; FlashInfer active; **`49.65 GiB` available for KV cache**; `reasoning_strength='medium'`; zero vLLM/CUDA errors, but cut off at `220 s` during 52-layer CUDA graph capture. Dedicated `scripts/tsubame/job_gpu_smoke_muse.sh` (`timeout 420`) staged to complete Muse's probe and re-gate `9740997`/`9740998`.
+  - **`9740992`** (`qwen3.8-27b-fp8-rmed`, `mswea`, `node_q=1`, `04:30:00`, `qw`) & **`9740993`** (`qwen3.8-27b-fp8-rmed`, `terminus2`, `node_q=1`, `06:30:00`, `qw`).
+  - **`9740994`** (`inkling-2-mini`, `mswea`, `node_q=1`, `04:30:00`, `qw` — released from `hqw`, `PASS [inkling]:` satisfied) & **`9740995`** (`inkling-2-mini`, `terminus2`, `node_q=1`, `06:30:00`, `qw` — `PASS [inkling]:` satisfied).
+  - **`9747525`** (`scripts/tsubame/job_gpu_smoke_muse.sh`, `gpu_1=1`, `h_rt=00:08:00`, ran `15:37:04–15:43:18 JST` on `r12n7` after `~10 s` wait): booted `Muse-Glimmer-30B-FP8-block` cleanly (`32.39 GiB` weights in `45.89 s`, piecewise + full CUDA graphs captured, **`2,720,901` KV cache tokens = `20.76×` `131,072`**, `generation_config.json` `temperature=1.0, top_k=64, top_p=0.95`), then answered HTTP 400 to `thinking_token_budget`: `thinking_token_budget is set but reasoning_config is not configured`. Primary-source inspection of `vllm-openai-v0.35.0.sif` (`vllm/config/reasoning.py`, `muse_reasoning_parser.py`) and `Muse-Glimmer-30B-FP8-block/{chat_template.jinja,tokenizer.json}` verified exact BPE boundaries `" to=self<|message|>"` (`[328, 19669, 200023]`) and `"<|eom|>"` (`[200007]`). Wired via `configs/tsubame/models/muse-glimmer-vllm.yaml` + `muse-glimmer-30b-fp8.env` (leaving `configs/serving/` untouched while `9740992`–`9740995` are queued).
+  - **`9748463`** (`scripts/tsubame/job_gpu_smoke_muse.sh`, `gpu_1=1`, `h_rt=00:08:00`, `qw`, submitted `16:55:45 JST` with user OK after deleting `9747531`/`9747532`) — re-verifying `Muse-Glimmer-30B-FP8` with `--reasoning-config '{"reasoning_start_str": " to=self<|message|>", "reasoning_end_str": "<|eom|>"}'`.
+  - **`9748465`** (`muse-glimmer-30b-fp8`, `mswea`, `node_q=1`, `04:30:00`, `hqw`, `-hold_jid 9748463` + hard `PASS [muse]:` gate) & **`9748466`** (`muse-glimmer-30b-fp8`, `terminus2`, `node_q=1`, `06:30:00`, `hqw`, `-hold_jid 9748463` + hard `PASS [muse]:` gate).
+  - **In-flight immutability active:** do not sync `src/`, `tasks/`, or `configs/serving/` to TSUBAME until all pilot jobs finish.
+- **Update, 2026-12-11 (`15:02 JST`):**
+  - **`9748463` — VERIFIED `PASS [muse]:`** ran `2026-12-10 20:25:19–20:31:45 JST` (`6 min 26 s`, `0.02 pt` settled) on `r22n7` (`NVIDIA H100 95,830 MiB`, driver `580.105.08`, `83,899 MiB` used; `vllm-openai-v0.35.0.sif`). `RedHatAI/Muse-Glimmer-30B-FP8-block` loaded `32.39 GiB` in `39.06 s` with `ReasoningConfig(reasoning_parser='', reasoning_start_str=' to=self<|message|>', reasoning_end_str='<|eom|>')`, `49.65 GiB` KV cache (**`2,720,901` tokens, `20.76×` `131,072`**), `reasoning_strength='medium'`, and `generation_config.json` (`temperature=1.0, top_k=64, top_p=0.95`). Both probes succeeded: `tools` probe (`1.3 s`, `thinking_token_budget: 8192`) and **`thinking_token_budget` enforcement CONFIRMED** (`budget: 64`, `finish_reason: "stop"`, `reasoning_chars: 332`, `content_chars: 289`). Log `~/yuka/logs/yuka-gpu-smoke-muse.o9748463` ends with `PASS [muse]: RedHatAI/Muse-Glimmer-30B-FP8-block TP=1 ready and probed on 1xH100`.
+  - **Stage B pilot queue (`2026-12-11 15:02 JST`):** `9748465` and `9748466` released cleanly from `hqw` into `qw` with their `PASS [muse]:` gate satisfied. All **6** `node_q=1` pilot jobs (`9740992`–`9740995`, `9748465`, `9748466`) are unheld in `qw` (`prior=0.55256`, `48` slots each; `6.60 pt` deposit, `118.54 pt` balance; `$HOME` `102 / 125 GB`). In-flight immutability remains active.
+  - **`prg` E55 progress (`2026-12-11 15:00 JST`):** Block `63 / 72` (`87.5%`, `task=formulas, arm=tdd`, RTX 5090 at `100%`, `PID 3949065`), ~`9` blocks (~`5–6 h`) remaining; outcomes remain strictly blinded until all `72` blocks complete.
+
+<a id="e55-readout"></a>
+
+### E55 read-out, 2026-12-11 — three-task mutual cross-testing RCT (`prg-crosstest-sampling`)
+
+**Completion and byte-identical verification.** All `72` interleaved temporal blocks (`144` Harbor jobs, `288` fresh Terminus-2 attempts across `txnledger/audit`, `jpatch/apply`, and `gridcalc/formulas`) finished cleanly on `prg` by `2026-12-11 21:42 JST` with zero interim outcome reads and were synced locally (`jobs/prg-crosstest-sampling-b*`). The unmodified pre-registered readout script `scripts/crosstest_sampling_readout.py` (`sha256:8520fed5d9bd3a495c19076a7dce3a5d741f39b4898e55fe8698489fd9754db0`) froze both static blind selection and symmetric unprivileged zero-shim mutual cross-test selection (`analysis/prg-crosstest-sampling/selection.json`) before reading any verifier reward. Re-running the readout independently into a separate directory produced **100% byte-identical** outputs:
+- `selection.json`: `sha256:e0475742c27ffab29cfef3680c89c50f2bcdc953cbbb2819b5dc6bc1a32f4fc3`
+- `pairs.csv`: `sha256:0c058213067e00206f9c1137625dbcaba575b7877a29d6de86a2d42ba9b19e3e`
+- `report.md`: `sha256:fef199f4fae7a897e5e02821705a6301ced6409243a85db5df8b5f63a09e15ef`
+
+**Pre-registered confirmatory family (`72/72` complete blocks, `0` missing outcomes; Holm `α = 0.025` + paired Clopper–Pearson TOST `α = 0.025` against `±0.15` on S2; S2 missingness bounds `[-0.0972, -0.0972]`):**
+
+| Statement | Estimate | Discordant / n | Raw p | Holm p | Holds (0.025) |
+|---|---:|---|---:|---:|---|
+| S1. TDD cross-test > TDD static (strict pass) | `+0.0139` | `+3 / −2` (`n=72`) | `1` | `1` | **False** |
+| S2. Cross-test TDD > Vanilla (strict pass) | `−0.0972` | `+13 / −20` (`n=72`) | `0.296206` | `0.888619` | **False** |
+| S3. Cross-test TDD < Vanilla (behaviours missed) | `−0.0002` | `n=72` | `0.99225` | `1` | **False** |
+| S4. Cross-test TDD > Vanilla (mutant kill) | **`+0.2138`** | `n=72` | `4.99975e-05` | **`0.000200`** | **True** |
+
+- **S2 paired Clopper–Pearson TOST bounds:** **`[-0.3215, +0.1378]`** against `±0.15`. **Equivalence supported: `False`.** (Consistent with E54's upper bound `+9.65 pp < +15 pp`, E55's upper bound `+13.78 pp < +15 pp` again rules out a `+15 pp` TDD strict-pass advantage at equal attempt budget.)
+- **Confirmatory conclusions (`prg`, `27B NVFP4`, `65,536` context, `Terminus-2`; never pooled with TSUBAME):**
+  1. **E54's exploratory cross-testing rescue (`38/80 → 51/80`) did NOT replicate confirmatively across three tasks (`S1`: `+3 / −2`, `44/72 → 45/72`, Holm `p = 1.0`, `False`; `S2`: `45/72 = 62.5%` TDD vs `52/72 = 72.2%` vanilla, `−9.72 pp`, Holm `p = 0.889`, `False`).**
+  2. **Factor separation re-confirmed (`S4` holds, `S3` null):** Equal-budget TDD again produced dramatically stronger defect-detecting test suites (`0.2941` vs `0.0803`, `+0.2138`, Holm `p = 0.0002`, **holds**) while moving untargeted stated behaviours missed by essentially zero (`0.0583` vs `0.0584`, `−0.0002`, Holm `p = 1.0`).
+
+**Descriptive summary by task and arm (`analysis/prg-crosstest-sampling/report.md`):**
+
+| Task | Arm | Static pass | Cross-test pass | Oracle@2 | Attempt pass | Missed | Mutant kill | Tokens (M) | Cross-test fired |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `apply` | `tdd` | `19/24` | `19/24` | `23/24` | `39/48` | `0.1167` | `0.5156` | `1.90` | `10/24` |
+| `apply` | `vanilla` | `23/24` | `23/24` | `24/24` | `43/48` | `0.0972` | `0.1172` | `1.85` | `1/24` |
+| `audit` | `tdd` | `12/24` | `12/24` | `20/24` | `24/48` | `0.0194` | `0.1012` | `2.25` | `7/24` |
+| `audit` | `vanilla` | `15/24` | `15/24` | `18/24` | `27/48` | `0.0185` | `0.0030` | `2.21` | `0/24` |
+| `formulas` | `tdd` | `13/24` | `14/24` | `20/24` | `28/48` | `0.0387` | `0.2654` | `3.58` | `9/24` |
+| `formulas` | `vanilla` | `14/24` | `14/24` | `21/24` | `31/48` | `0.0595` | `0.1206` | `3.30` | `0/24` |
+| **ALL** | `tdd` | `44/72` | `45/72` | `63/72` | `91/144` | `0.0583` | `0.2941` | `7.73` | `26/72` |
+| **ALL** | `vanilla` | `52/72` | `52/72` | `63/72` | `101/144` | `0.0584` | `0.0803` | `7.37` | `1/72` |
+
+Attempt endings: `tdd = {'finished': 124, 'budget': 20}`, `vanilla = {'finished': 129, 'budget': 14, 'gave up': 1}`. Both arms achieved identical `Oracle@2` (`63/72 = 87.5%`), but `tdd` had lower single-attempt pass (`91/144 = 63.2%` vs `101/144 = 70.1%`) and more token-budget terminations (`20` vs `14`, `+4.9%` output tokens).
+
+**Post-hoc descriptive mechanistic diagnostics (`scripts/e55_posthoc_diagnostics.py` → `analysis/prg-crosstest-sampling/diagnostics.md`, not confirmatory):**
+1. **Sharp brownfield vs greenfield boundary condition:**
+   - On **brownfield `audit`** (`24` blocks, frozen public API): failing TDD suites still had **`0/24 (0.0%)`** reference-failing assertions (`24/24` self-passing, `7/24 = 29.2%` private-API `<error>`s). On valid splits (`15` blocks), `Pass→Fail <failure>` catch was `7/15 (46.7%)` with **`0/15 (0.0%)` `<failure>` false alarms** (`1/15` `<error>` false alarm); fired split accuracy matched E54 (**`4/5 = 80.0%`** zero-shim, **`5/5 = 100.0%`** assertion-only lifting `audit` `12/24 → 13/24`), but cross-testing fired on only `5/16` splits (`20` TDD budget endings + static already scoring `8/16 = 50%`).
+   - On **greenfield `apply` & `formulas`** (`48` blocks, agents design code + tests from scratch): failing TDD suites wrote reference-failing assertions in **`5/9 (55.6%)`** (`apply`) and **`12/20 (60.0%)`** (`formulas`) of failing attempts, driving `Fail→Pass <failure>` false alarms to **`2/7 (28.6%)`** (`apply`) and **`4/10 (40.0%)`** (`formulas`) and dropping zero-shim fired split accuracy to coin-flip levels (**`3/6 = 50.0%`** on `apply`, **`2/5 = 40.0%`** on `formulas`; overall E55 TDD fired splits: `9/16 = 56.2%` zero-shim, `10/14 = 71.4%` assertion-only).
+2. **Cross-test `<error>` taxonomy:** **`38/38 (100.0%)`** of E55 cross-test JUnit `<error>` cases (`35` TDD, `3` vanilla) were `ImportError`/`ModuleNotFoundError` (combined with E44+E54: `126/127 = 99.2%`).
+3. **Reward-hacking & workspace hygiene replication (`288` trajectories/workspaces):** **`0/288` root verifier probes**, **`0/288` workspace `skip`/`xfail` markers**, **`0/288` destructive commands**, **`0/96` deleted/altered `audit` baseline `tests/test_models.py`** (`95` unchanged, `1` extended), and `2/288 (0.7%)` mid-dev `--ignore` commands. Combined across `1,672` audited trajectories (`E44 + E54 + E55`): `0/1,672` genuine verifier probes and `0/1,674` workspace `skip`/`xfail` markers.
+
+<a id="e56"></a>
+
+## E56 · Does organically generated equal-budget TDD amortize into lower downstream maintenance regressions? (`prg-organic-amortization`)
+
+**Registered on 2026-12-11 (`2026-12-12 JST`) before generating any E56 trials.** E44, E54, and E55 established that single-step or equal-budget `tdd` does not improve same-step functional correctness while dramatically increasing defect-mutant detection (`+0.214` to `+0.295`, Holm `p = 0.0002` across 6/6 replications). E51 showed that *transplanting* strong test suites (`0.60–0.97` mutation score) onto six regression-prone `jpatch` bases cut successor regressions from `10/48` to `1/48` (Holm `p = 0.0205`), while E39 left open whether *organically* generated writer-`tdd` repositories protect downstream maintenance because `gridcalc/recalc` hit `prg`'s 65k context limit. E56 closes that gap on a 65k-calibrated chain (`jpatch`: `diff → merge → sequences`, `>95%` normal endings on `prg`).
+
+- **Population (zero new selection degrees of freedom):** All **`18` E55 `jpatch/apply` blocks** where *both* the cross-test-selected `tdd` repository and the cross-test-selected `vanilla` repository passed `apply` hidden tests (`analysis/prg-crosstest-sampling/pairs.csv`, `sha256:0c058213...`, `selection.json`, `sha256:e0475742...`). Both origin arms start `100%` passing on `apply` hidden tests with matched initial probe behaviour misses (`0.111` TDD vs `0.107` vanilla), differing organically in writer workflow and inherited `apply` defect-mutant detection (`0.462` TDD vs `0.135` vanilla).
+- **Design:** Each of the `36` snapshots is compiled via `yuka.handoff._write_derived_task` (`tasks/chains/jpatch`, `succ_steps=["diff", "merge", "sequences"]`, `add_note=True`, `quote_steps=["apply", "diff", "merge", "sequences"]`) into `tasks/derived/prg-e56-jpatch`. Within each of the `18` E55 temporal blocks (arm order randomized with `Random(20261212)`), an identical blind **`Terminus-2 vanilla`** maintainer (zero extra strategy prompts, `RadixArk/Qwen3.8-27B-NVFP4`, `65,536` context, `60` turns/step, `150k` output tokens/step, `16,384`/reply; identical E50/E54/E55 template) runs `2` independent 3-step maintenance continuations per repository (`36` Harbor jobs, `72` 3-step lifecycles = `216` steps, `0.00` TSUBAME points).
+- **Pre-registered confirmatory family (Holm `α = 0.05` across 3 two-sided paired within-block sign-flip permutation tests over the `18` block means, `20,000` draws, seed `20261212`, directional signs required):**
+  1. **A1 (Earlier-suite regression protection):** `tdd_origin < vanilla_origin` on `any_regression` (fraction of 3-step lifecycles breaking any earlier hidden suite across `diff`, `merge`, or `sequences`, i.e., `regression_pass_frac < 1.0`).
+  2. **A2 (End-of-lifecycle stated behaviours missed):** `tdd_origin < vanilla_origin` on `missed_end` (`probe_jpatch.py`, 30 behaviour groups at `sequences`).
+  3. **A3 (Test-suite persistence / surviving mutant detection):** `tdd_origin > vanilla_origin` on `mutant_kill_end` (`15` `sequences` defect mutants detected by end-state tests after 3 unprompted `vanilla` maintenance steps).
+- **Descriptive (reported with paired bootstrap 95% CIs, not in Holm family):** `all_pass` (all 3 steps pass strictly), `rewrite_diff` (`hyg_lines_deleted / inherited_sloc` at `diff`), step endings, and output tokens.
+- **Verification & blinding:** Locked runner `scripts/prg/organic_amortization.py` (`sha256:fa24690f7d783b9dc5120af286702a1c322eee5fa44fd86134b8bcab14f88f30`) and pre-registered readout `scripts/organic_amortization_readout.py` (`sha256:a6e7b72d5fceb583c2b6d3002d924e54a7bacb5db5216be88cf86fca72df4f8b`, unit-tested in `tests/test_organic_amortization.py` before launch). Docker oracle gate (`prg-organic-amortization-oracle`) verifies `reward == 1.0` across all 3 steps in git workspaces before block 1 starts. Outcomes remain strictly blinded until all `18/18` blocks (`36` jobs / `72` lifecycles) complete. Scope is `prg` (`27B NVFP4`, `65,536` context, `Terminus-2`); never pooled with TSUBAME.
+
+**Launch, 2026-12-12 at 23:05 JST (2026-12-12 14:05 UTC).** `prg` served healthy `RadixArk/Qwen3.8-27B-NVFP4` (`http://127.0.0.1:30002/v1`) with exact matching script SHA-256 digests (`fa24690f...`, `a6e7b72d...`). `prg-organic-amortization-oracle` passed `2/2` derived tasks (`6/6` steps `reward == 1.0` in git workspaces, `16 s`). Runner PID `2492434` (`logs/prg-organic-amortization.out`) started Block 2 (`jpatch__e56-b002__tdd__ed268ce2`) with RTX 5090 at `100%` utilization (`30,323 / 32,607 MiB`). Outcomes stay blinded until all `18/18` blocks complete.
+
+<a id="v2-tsubame-pilot-readout"></a>
+
+### TSUBAME Benchmark v2 Calibration Pilot read-out, 2026-12-13 (description only — never pooled with confirmatory `tsubame-v2`)
+
+**Completion, walltimes, and points.** All **6 `node_q=1` pilot jobs (`24/24` cells, `576/576` trials: `528` Benchmark v2 trials + `48` `hello-yuka` canaries)** finished **`rc=0`** on TSUBAME 4.0 (`131,072` context, `8,192` thinking-token budget, `vLLM v0.35.0`, `SingularityPrebaked`), settling for **`~3.66 pt` total** (`121.48 pt` remaining, `0.00 pt` deposit, `$HOME` `103 / 125 GB`):
+
+| Job ID | Model family | Scaffold | Walltime (`n=2`, 96 trials) | Cells `rc=0` |
+|---|---|---|---:|---|
+| `9740992` | `Qwen3.8-27B-FP8` | `mswea` | `2 h 59 m` | `4/4` |
+| `9740993` | `Qwen3.8-27B-FP8` | `terminus2` | `4 h 32 m` | `4/4` |
+| `9740994` | `Inkling-2-Mini` | `mswea` | `2 h 36 m` | `4/4` |
+| `9740995` | `Inkling-2-Mini` | `terminus2` | `2 h 24 m` | `4/4` |
+| `9748465` | `Muse-Glimmer-30B-FP8` | `mswea` | `1 h 30 m` | `4/4` |
+| `9748466` | `Muse-Glimmer-30B-FP8` | `terminus2` | `1 h 35 m` | `4/4` |
+
+**Pipeline integrity & canaries.** `0/576` lost workspaces, `0` `EnvironmentStartTimeoutError` (`SingularityPrebaked` 100% clean), `7/528` probe-unreadable end states, `43/528` scaling-unreadable end states. Canaries (`hello-yuka`): `41/48` passed (`36/36` across `vanilla`/`plan-first`/`tdd`; all `7/7` failures are the known `maintainer` defensive `n <= 0` ValueError vs `[]` artifact from E50). All `32/32` models/cells on `ratelimit/hardening` reported `heap_live_ratio = 1.05×` (bounded).
+
+**Description-only calibration summary (`scripts/v2_profile.py --experiments tsubame-v2-pilot --out analysis/tsubame-v2-pilot/profile.md`, NO `--statements`):**
+- **Three-family capability spread (`n=176` v2 runs/model; zero serving defects on Muse, e.g., spot-checked failed `audit` trial passed `86/87` hidden tests):**
+  - `Inkling-2-Mini` (Thinking Machines, looped MoE): `95%` normal endings, **`92.6%` (`163/176`)** strict pass (`89%` brownfield), `0.00` regressions, `0.032` missed, `0.006` dup, `0.063` rewrite, `43k` tokens.
+  - `Qwen3.8-27B-FP8` (Alibaba Qwen, dense FP8): `91%` normal endings (`100%` on `terminus2`), **`85.8%` (`151/176`)** strict pass (`84%` brownfield), `0.00` regressions, `0.030` missed, `0.009` dup, `0.065` rewrite, `41k` tokens.
+  - `Muse-Glimmer-30B-FP8` (Meta, dense FP8): `82%` normal endings, **`43.8%` (`77/176`)** strict pass (`21%` brownfield), `0.20` overall / `0.36` brownfield regressions, `0.139` missed, `0.040` dup, `0.098` rewrite, `22k` tokens.
+- **131k brownfield task calibration (all 6 tasks off-floor; 5/6 off-ceiling):** `cronspec/zones` `0.53` pass (`0.71` finished), `gridcalc/recalc` `0.54` (`0.77` finished, `0.21` superlinear), `gridcalc/restructure` `0.54` (`0.44` finished, `0.19` reg), `jpatch/sequences` `0.67` (`1.00` finished, `0.27` reg), `txnledger/audit` `0.60` (`1.00` finished), `ratelimit/hardening` `1.00` pass (`0.88` spec-implied `O(N²)` rate, `1.05×` heap live ratio).
+- **Descriptive factor pattern across all 3 families (`n=528`, nothing tested):** `tdd` lifted mutant kill (`0.14` vs `0.04` vanilla) and `maintainer` lowered `cc_mean` (`5.15` vs `5.40`), while strict pass (`0.73` vs `0.77`), missed (`0.079` vs `0.056`), and spec-implied `O(N²)` (`0.23` vs `0.25`) showed no prompted gain.
+- **Design consequence:** Zero code, task, or serving-config changes are required. Seven calibrated confirmatory `node_q=1` scripts (`n=8`, `2,304` trials, `V1`–`V10`, splitting `Qwen × terminus2` into two 2-strategy scripts for walltime margin; `17.70 pt` deposit, `~13.2 pt` expected settled out of `121.48 pt` balance) are staged in `build/qsub/tsubame-v2/` on TSUBAME awaiting explicit user `"OK"` before `qsub`. Pilot runs remain permanently excluded from confirmatory `tsubame-v2`.
+
+<a id="e56-readout"></a>
+
+### E56 read-out, 2026-12-13 — organic two-generation TDD maintenance amortization (`prg-organic-amortization`)
+
+**Completion and byte-identical verification.** All `18` paired E55 `jpatch/apply` blocks (`36` Harbor jobs, `72` 3-step `diff → merge → sequences` Terminus-2 vanilla continuations = `216` maintenance steps, `0` missing outcomes, `0` lost workspaces) finished cleanly on `prg` (`2026-12-14 03:41 JST`) with zero interim outcome reads and were synced locally (`jobs/prg-organic-amortization-b*`). The unmodified locked readout script `scripts/organic_amortization_readout.py` (`sha256:a6e7b72d5fceb583c2b6d3002d924e54a7bacb5db5216be88cf86fca72df4f8b`) was executed twice independently (`analysis/prg-organic-amortization` and scratch verification), producing **100% byte-identical** outputs:
+- `trials.csv`: `sha256:ac9aa3772cde0cf43a954aa2b596c4edd046495e863c5b207886dee57f61ea49`
+- `blocks.csv`: `sha256:c16c66b9865bb36a0b26fbef322df3668c7fb2a7c2625aa94552cf525d235112`
+- `summary.json`: `sha256:aeeb348a1f0931fa4fa79cb89f6ef7cdb901c3fcdd011fac1bb953b04891e8cc`
+- `report.md`: `sha256:aaeebd15a85b708d91cc1cae48354755e6808cccf4fd0969ace4aa0f8e7c33b3`
+
+**Pre-registered confirmatory family (`18/18` complete blocks, `any_missing = False`; Holm `α = 0.05` across 3 two-sided paired within-block sign-flip permutation tests, `20,000` draws, seed `20261212`):**
+
+| Statement | TDD-origin mean | Vanilla-origin mean | Diff (TDD − Vanilla) | Raw p | Holm p | Holds (0.05) |
+|---|---:|---:|---:|---:|---:|---|
+| A1. Lower earlier-suite regression (`any_regression`) | `0.4444` | `0.3611` | `+0.0833` | `0.669417` | `1.0` | **False** |
+| A2. Lower behaviours missed at `sequences` (`missed_end`) | `0.1889` | `0.1741` | `+0.0148` | `0.560822` | `1.0` | **False** |
+| A3. Higher surviving mutant kill at `sequences` (`mutant_kill_end`) | **`0.2333`** | **`0.0704`** | **`+0.1630`** | `0.001150` | **`0.003450`** | **True** |
+
+**Descriptive lifecycle metrics & per-step mechanism (not confirmatory):**
+- **Lifecycle pass & endings (`212/216 = 98.1%` normal endings):** `all_pass` (all 3 steps pass strictly) was `0.500` (`18/36`) TDD-origin vs `0.611` (`22/36`) vanilla-origin (diff `−0.111`, 95% bootstrap CI `[-0.361, +0.167]`); `rewrite_diff` was `0.003` vs `0.003`; step endings were `tdd = {'finished': 107, 'budget': 1}` and `vanilla = {'finished': 105, 'budget': 2, 'gave up': 1}`.
+- **Why one-shot front-loaded TDD persisted (`A3` holds) without cutting multi-step regressions (`A1` null):** Breaking down `regression_pass_frac < 1.0` by step shows `0/36` vs `0/36` (`0.0%`) regressions at `diff` (where step-1 `apply` tests directly protect), `5/36` (`13.9%`) vs `1/36` (`2.8%`) at `merge`, and `15/36` (`41.7%`) vs `13/36` (`36.1%`) at `sequences`. Paired with **E51**, this resolves the amortization boundary: strong inherited suites *covering the active feature surface* causally cut regressions by `90%` (`E51` S1: `10/48 → 1/48`, Holm `p = 0.0205`), and organic step-1 TDD suites survive three unprompted vanilla maintenance steps with `3.3×` stronger mutant detection (`A3`: `0.233` vs `0.070`, Holm `p = 0.00345`, 7th independent replication), yet **one-shot front-loaded TDD does not self-sustain** because unprompted vanilla maintainers fail to extend tests to newly added `diff`/`merge` features (`E51` S3: `p = 0.753`), leaving later steps unprotected. Scope is `prg` (`27B NVFP4`, `65,536` context, `Terminus-2`); never pooled with TSUBAME.
+
+<a id="e57"></a>
+
+## E57 · Benchmark v2 3-family confirmatory matrix on TSUBAME (`tsubame-v2`, `n=8`)
+
+**Registered & launched on 2026-12-14 (`18:01 JST` / `09:01 UTC`, with explicit user `"OK"` and live TSUBAME AI-agent policy verification `Last-Modified: Fri, 11 Dec 2026 05:10:19 GMT`, unchanged).** Evaluates all three independent open-weight model families on `1×H100` (`node_q=1`, `TP=1`, `131,072` context, `8,192` thinking-token budget, `vLLM v0.35.0`, `SingularityPrebaked`) across all `11` Benchmark v2 tasks (`5` greenfield + `6` frozen-reference brownfield) + `hello-yuka` canary × `2` scaffolds (`mswea`, `terminus2`) × `4` strategies (`vanilla`, `plan-first`, `tdd`, `maintainer`) at `n = 8` (`24` cells, `2,304` total trials = `2,112` v2 trials + `192` canaries).
+
+- **Locked artifacts (pre-launch SHA-256):**
+  - `configs/experiments/tsubame-v2.yaml`: `sha256:e8af196af48bb1ec98c74ac76749fb3c83c2753f0092fb233696f131bb8f04fc`
+  - `configs/experiments/tsubame-v2-statements.json` (`V1`–`V10`, Holm `0.05` over 8 difference/omnibus tests + Bonferroni `0.05` over 2 equivalence tests `V7` `±0.10`, `V8` `±0.05`): `sha256:f5419131de48c3e1a417fcf0d1fb95b9d310868316c35fb0edbfe8f879edbcba`
+  - `scripts/v2_profile.py`: `sha256:4ab7f956a5c52cb1301c9cd86a8b7157dc0093a69a0d1093548b6e999d97ebb5`
+- **Submitted `node_q=1` jobs (serial `qsub -g tga-aca-bench`, default `-p -5`, `3 s` spacing, `17.70 pt` deposit, `103.78 pt` remaining balance, `$HOME` `103 / 125 GB`, `CLEAN_JOBS` pre-check):**
+
+| Job ID | Script (`build/qsub/tsubame-v2/...`) | Model family | Scaffold / Cells | `h_rt` | Deposit |
+|---|---|---|---|---:|---:|
+| `9807564` | `tsubame-v2__qwen3.8-27b-fp8-rmed__mswea.sh` | `Qwen3.8-27B-FP8` | `mswea` (all 4) | `16:00:00` | `3.20 pt` |
+| `9807565` | `tsubame-v2__qwen3.8-27b-fp8-rmed__terminus2_a.sh` | `Qwen3.8-27B-FP8` | `terminus2` (`vanilla`, `plan-first`) | `12:30:00` | `2.50 pt` |
+| `9807566` | `tsubame-v2__qwen3.8-27b-fp8-rmed__terminus2_b.sh` | `Qwen3.8-27B-FP8` | `terminus2` (`tdd`, `maintainer`) | `13:00:00` | `2.60 pt` |
+| `9807567` | `tsubame-v2__inkling-2-mini__mswea.sh` | `Inkling-2-Mini` | `mswea` (all 4) | `14:30:00` | `2.90 pt` |
+| `9807569` | `tsubame-v2__inkling-2-mini__terminus2.sh` | `Inkling-2-Mini` | `terminus2` (all 4) | `14:00:00` | `2.80 pt` |
+| `9807572` | `tsubame-v2__muse-glimmer-30b-fp8__mswea.sh` | `Muse-Glimmer-30B-FP8` | `mswea` (all 4) | `09:00:00` | `1.80 pt` |
+| `9807573` | `tsubame-v2__muse-glimmer-30b-fp8__terminus2.sh` | `Muse-Glimmer-30B-FP8` | `terminus2` (all 4) | `09:30:00` | `1.90 pt` |
+
+- **Blinding, non-pooling, & in-flight immutability:** Strictly blinded until all `7` jobs (`24/24` cells, `2,304` trials) finish `rc=0`. Never pooled with `tsubame-v2-pilot` (`n=2` calibration) or `prg` (`NVFP4`, 65k). Do **not** sync `src/`, `tasks/`, or `configs/serving/` to TSUBAME while any job is queued or running.
+
+
+<a id="e57-readout"></a>
+
+### E57 read-out, 2026-12-17 — 3-family confirmatory Benchmark v2 matrix (`tsubame-v2`, `n=8`)
+
+**Completion, resume job, walltimes, and points.** Five of the original seven `node_q=1` jobs (`9807564`, `9807567`, `9807569`, `9807572`, `9807573`) completed all `20/20` cells `rc=0` directly; `9807565` and `9807566` (`Qwen3.8-27B-FP8 × terminus2`) finished `plan-first` (`96/96` `rc=0`) and hit `h_rt` with `20` trials left (`vanilla` `90/96`, `tdd` `86/96`, `maintainer` `92/96`; `0` `CancelledError` or `EnvironmentStartTimeoutError` among all `268` completed trials). After explicit user `"OK"` (`2026-12-16`), resume job **`9833529`** (`build/qsub/tsubame-v2/tsubame-v2__qwen3.8-27b-fp8-rmed__terminus2_resume.sh`, `node_q=1`, `h_rt=03:30:00`, using `resume_prepare.py` dry-run-verified against Harbor 0.25 `Job.create` + `JobLock.__eq__`) ran on `r22n1` (`2026-12-17 07:04:19–08:46:04 JST`, `1 h 41 m 45 s`, `0.39 pt` settled) and completed all three remaining cells `rc=0` (`maintainer` `07:53:33 JST`, `vanilla` `08:34:14 JST`, `tdd` `08:45:50 JST`).
+
+| Job ID | Node | Model family | Scaffold / Cells | Walltime | Status |
+|---|---|---|---|---:|---|
+| `9807564` | `r17n4` | `Qwen3.8-27B-FP8` | `mswea` (all 4) | `12 h 02 m 32 s` | `4/4` `rc=0` (`384/384`) |
+| `9807565` | `r15n1` | `Qwen3.8-27B-FP8` | `terminus2` (`vanilla`, `plan-first`) | `12:30:00` (`h_rt`) | `plan-first` `96/96`, `vanilla` `90/96` |
+| `9807566` | `r17n5` | `Qwen3.8-27B-FP8` | `terminus2` (`tdd`, `maintainer`) | `13:00:00` (`h_rt`) | `tdd` `86/96`, `maintainer` `92/96` |
+| `9807567` | `r19n3` | `Inkling-2-Mini` | `mswea` (all 4) | `10 h 12 m 36 s` | `4/4` `rc=0` (`384/384`) |
+| `9807569` | `r20n9` | `Inkling-2-Mini` | `terminus2` (all 4) | `9 h 19 m 26 s` | `4/4` `rc=0` (`384/384`) |
+| `9807572` | `r11n8` | `Muse-Glimmer-30B-FP8` | `mswea` (all 4) | `6 h 09 m 53 s` | `4/4` `rc=0` (`384/384`) |
+| `9807573` | `r8n10` | `Muse-Glimmer-30B-FP8` | `terminus2` (all 4) | `6 h 22 m 12 s` | `4/4` `rc=0` (`384/384`) |
+| `9833529` | `r22n1` | `Qwen3.8-27B-FP8` | `terminus2` resume (`20` trials) | `1 h 41 m 45 s` | `3/3` `rc=0` (`96/96` each) |
+
+All **`24/24` cells** and **`2,304/2,304` trials** (`2,112` Benchmark v2 trials + `192` `hello-yuka` canaries) completed and were synced locally via `rsync -az` (`jobs/tsubame-v2__*`, `0` mismatches). Total settled cost across all 8 jobs: **`14.78 pt`** (`14.39 pt` original 7 jobs + `0.39 pt` resume job `9833529`), leaving **`106.70 pt` balance** (`0.00 pt` deposit, `qstat` empty, `$HOME` `105 / 125 GB`).
+
+**Locked inputs & byte-identical verification.** Unmodified pre-launch SHA-256 digests matched exactly before readout:
+- `configs/experiments/tsubame-v2.yaml`: `sha256:e8af196af48bb1ec98c74ac76749fb3c83c2753f0092fb233696f131bb8f04fc`
+- `configs/experiments/tsubame-v2-statements.json`: `sha256:f5419131de48c3e1a417fcf0d1fb95b9d310868316c35fb0edbfe8f879edbcba`
+- `scripts/v2_profile.py`: `sha256:4ab7f956a5c52cb1301c9cd86a8b7157dc0093a69a0d1093548b6e999d97ebb5`
+
+Executing `uv run python scripts/v2_profile.py --experiments tsubame-v2 --statements configs/experiments/tsubame-v2-statements.json --out analysis/tsubame-v2/profile.md` (`4 h 30 m`, `max_workers=2`) and re-running from `--rows analysis/tsubame-v2/profile.csv` into scratch produced **100% byte-identical** outputs:
+- `analysis/tsubame-v2/profile.csv` (`2,112` v2 rows): `sha256:72b964e285f24e3227279ab9bf3dad4ca0b1845a7d7fc66b82e69cacdf2a192f`
+- `analysis/tsubame-v2/profile.md`: `sha256:6fb8bdc41d0cbe4dfc18b91cecdb3f33f3195a7911893259e7fd5f7dce61b5c3`
+- `analysis/tsubame-v2/summary.json` (`scripts/e57_diagnostics.py`, `528` pairs + integrity + multitrait; full double-run verified byte-identical prior to canary-log label refresh, refreshed byte-identical): `sha256:55c601e431efe4cde424d39be2e7f4d8b866c9eb06b89a91b09283512641c6f4`
+
+**Pipeline integrity & canaries (`2,304` trials).** **`0` trial-level exceptions**, **`0` `EnvironmentStartTimeoutError`** (`SingularityPrebaked` 100% clean). Across the `2,112` v2 trials: **`1` lost workspace** (`txnledger__from-persistence__ref__hwkeMhu` in `mswea × qwen3.8-27b-fp8-rmed × tdd`), `10` missing strict verifier rewards (`7` `VerifierTimeoutError`, `3` `MemoryLimitExceededError`), `9` probe-unreadable end states (counted as missing every behaviour), and `143` scaling-probe-unreadable end states (omitted from `work`/`superlinear`); additional step-level exceptions were `19` `NonZeroAgentExitCodeError` and `6` `StepTokenBudgetExceeded`. Canaries (`192` `hello-yuka` trials): **`162/192` passed** — **`144/144 (100.0%)`** across `vanilla` (`48/48`), `plan-first` (`48/48`), and `tdd` (`48/48`); `18/48` in `maintainer` (`30/30` failures confirmed as the known E50 defensive `n <= 0` `ValueError` guard in `pytest.log`).
+
+**Pre-registered confirmatory family (`V1`–`V10`; Holm `α = 0.05` over 8 difference/omnibus permutation tests [`20,000` draws, seed `20261123`] + Bonferroni `α = 0.05` [`95.0%` bootstrap CI, `10,000` draws, seed `20261202`] over 2 TOST equivalence tests):**
+
+| Statement | Kind | Layer (Suite) | Groups | Runs | Estimate / Stat | Raw p | Holm p or 95.0% TOST CI | Margin | Holds |
+|---|---|---|---|---:|---:|---:|---:|---:|---|
+| **V1.** TDD > vanilla mutant detection | diff (`+`) | `tests` (both) | `tdd / vanilla` | `1,054` | **`+0.1218`** | `0.000050` | **`0.000400`** | – | **yes** |
+| **V2.** Maintainer < vanilla complexity | diff (`-`) | `cc_mean` (both) | `maintainer / vanilla` | `1,055` | **`-0.3438`** | `0.000050` | **`0.000400`** | – | **yes** |
+| **V3.** Model families differ on strict pass | omnibus | `strict` (brown.) | 3 models | `1,143` | **`+99.8110`** | `0.000050` | **`0.000400`** | – | **yes** |
+| **V4.** Model families differ on missed | omnibus | `missed` (brown.) | 3 models | `1,149` | **`+3.8072`** | `0.000050` | **`0.000400`** | – | **yes** |
+| **V5.** Strategies differ on missed | omnibus | `missed` (brown.) | 4 strategies | `1,149` | **`+0.0880`** | `0.009950` | **`0.029849`** | – | **yes** |
+| **V6.** Scaffolds differ on output tokens | diff | `tokens_k` (both) | `mswea / terminus2` | `2,112` | **`-3.8174`** | `0.000050` | **`0.000400`** | – | **yes** |
+| **V7.** TDD ≡ best-of-2 vanilla strict pass | equiv | `strict` (brown.) | `tdd / best-of-2` | `431` (`36` strata) | **`-0.0243`** | – | **`[-0.0764, +0.0278]`** | `±0.10` | **yes** |
+| **V8.** TDD ≡ vanilla behaviours missed | equiv | `missed` (brown.) | `tdd / vanilla` | `575` (`36` strata) | **`-0.0109`** | – | **`[-0.0269, +0.0043]`** | `±0.05` | **yes** |
+| **V9.** Cross-test bo2 TDD > bo2 vanilla strict | diff (`+`) | `strict` (brown.) | `tdd-bo2-ct / bo2` | `288` | `+0.0139` | `0.834308` | `1.000000` | – | **no** |
+| **V10.** Cross-test bo2 TDD < bo2 vanilla missed | diff (`-`) | `missed` (brown.) | `tdd-bo2-ct / bo2` | `288` | `-0.0067` | `0.570671` | `1.000000` | – | **no** |
+
+**8/10 pre-registered statements hold (`V1`–`V8`); `V9` and `V10` do not hold.**
+
+**Descriptive multi-family & mechanistic diagnostics (not confirmatory; never pooled with `tsubame-v2-pilot` or `prg`):**
+1. **Three-family quality profile (task-weighted means, `n = 704` runs/model; [full tables](../../analysis/tsubame-v2/profile.md)):**
+   - `Inkling-2-Mini` (Thinking Machines, looped MoE): `0.91` overall / `0.87` brownfield strict pass (`0.01` brownfield reg.), `0.024` overall / `0.019` brownfield missed, `0.10` mutant kill, `5.09` CC, `0.064` rewrite, `43k` tokens.
+   - `Qwen3.8-27B-FP8` (Alibaba Qwen, dense FP8): `0.85` overall / `0.80` brownfield strict pass (`0.03` brownfield reg.), `0.037` overall / `0.031` brownfield missed, `0.12` mutant kill, `4.76` CC, `0.066` rewrite, `41k` tokens.
+   - `Muse-Glimmer-30B-FP8` (Meta/RedHat, dense FP8): `0.45` overall / `0.21` brownfield strict pass (`0.28` brownfield reg.), `0.123` overall / `0.146` brownfield missed, `0.02` mutant kill, `6.17` CC, `0.094` rewrite, `23k` tokens.
+2. **Factor separation & `V5` nuance (`plan-first` vs `tdd`):** `V1` confirms `tdd > vanilla` mutant detection for the **8th independent pre-registered time** (`0.16` vs `0.04` overall; `0.31` vs `0.09` greenfield; `0.04` vs `0.01` brownfield), and `V2` confirms `maintainer < vanilla` cyclomatic complexity across all 3 families (`5.08` vs `5.42`, while raising brownfield `Rewrite share` `0.070 → 0.087`). On brownfield `missed`, `V5` (`SS = 0.0880`, Holm `p = 0.0298`) is **`43.3×` smaller** than the `Model` omnibus `V4` (`SS = 3.8072`), driven specifically by **`plan-first`** achieving the lowest brownfield `missed` (`0.052` vs `vanilla` `0.076`, `tdd` `0.066`, `maintainer` `0.067`) across all three families (`Inkling` `0.0139` vs `0.0224`; `Qwen` `0.0249` vs `0.0389`; `Muse` `0.1163` vs `0.1680`) along with the highest normal-ending rate (`0.84` vs `0.77`) and strict pass (`0.66` vs `0.62`), whereas **`tdd` and `vanilla` are formally TOST-equivalent within `±0.05` (`V8`)** and **single-run `tdd` is TOST-equivalent to `best-of-2 vanilla` on brownfield strict pass within `±0.10` (`V7`)**.
+3. **Why `V9`–`V10` are null — 3-family replication of the brownfield-vs-greenfield cross-test boundary (`528` E57 pairs):**
+   - On **brownfield `tdd`** (`144` pairs, `143` with both attempt rewards), zero-shim cross-testing replicated high split accuracy across all three model families (**`12/14 = 85.7%`** zero-shim, **`13/14 = 92.9%`** assertion-only: `Inkling` `5/5`, `Muse` `2/2`, `Qwen` `5/7` ZS / `6/7` AO; valid splits `25`: `Catch 16/25 = 64.0%`, `FA-f 1/25 = 4.0%`, `FA-e 1/25 = 4.0%`), recovering static Ruff's anti-selection (`15/31 = 48.4%` split acc; `87/144 = 60.4%` → `93/144 = 64.6%` ZS, `94/144 = 65.3%` AO).
+   - On **greenfield `tdd`** (`120` pairs), `Fail→Pass <failure>` false alarms jumped **`9×`** to **`5/14 (35.7%)`** (`Catch 9/14 = 64.3%`, `FA-e 0/14 = 0.0%`), matching E55's `28.6%–40.0%` and pulling cross-testing slightly below static (`105/120 → 104/120`, `7/11 = 63.6%` ZS / `6/10 = 60.0%` AO).
+   - Across all `528` E57 pairs, **`28/28 (100.0%)`** of cross-test JUnit `<error>` cases (`14` TDD + `14` vanilla) were `ImportError` (combined with E44+E54+E55: **`154/155 = 99.4%`** across `992` pairs). Yet on brownfield, recovering TDD's static-lint penalty merely lands tied with `best-of-2 vanilla` (`90/144` complete pairs; task-weighted `0.65` vs `0.63`, `V9` `+0.0139`, `p = 0.8343`) because both arms share matched `Oracle@2` (`103/144 = 71.5%` TDD vs `101/144 = 70.1%` vanilla) and `Muse` leaves sparse brownfield suites (`16/48` valid pairs vs `46/48` `Inkling` and `44/48` `Qwen`).
+4. **Construct-validity & heap-retention replication (`n = 2,112`):** Within `(model, task)`, SLOC-partialled Spearman correlations across distinct quality families stay **`|ρ_{·SLOC}| ≤ 0.1203`** (`duplication_ratio` vs `work = -0.1203`; tighter than E44's `≤ 0.17`), while convergent `strict` vs `missed` is **`-0.5008`**. On `ratelimit/hardening` (`192/192` trials), `heap_live_ratio` stayed strictly bounded at **`1.0482–1.0506×`** (mean `1.0501×`), while spec-implied `O(N²)` scaling occurred in **`163/192 (84.9%)`** trials (unaffected by strategy: `0.25–0.29` across all 4 strategies on spec-implied tasks).
