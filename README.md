@@ -12,6 +12,7 @@ A was told to work change that?). Built on the
 [Harbor](https://harborframework.com) framework; runs on Docker (`prg`) and on TSUBAME 4.0
 via Harbor's Singularity/Apptainer backend.
 
+* [`docs/overview.md`](docs/overview.md) – end-to-end research and architecture guide: evolution of questions, Benchmark v2 design, metric validity, E01–E57 findings, and codebase map (2026-12-17)
 * [`AGENTS.md`](AGENTS.md) – mandatory workspace rules (primary-source verification, construct-validity gate, TSUBAME point rules)
 * [`docs/status.md`](docs/status.md) – where things stand: layers, chains, Benchmark v2 suite, what is running, open points
 * [`docs/experiments/`](docs/experiments/README.md) – the experiment log, one section per experiment,

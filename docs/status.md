@@ -256,6 +256,7 @@ Added on 2026-11-24 after a direction review by another session (its points, che
 
 | document | holds |
 |---|---|
+| [`overview.md`](overview.md) | end-to-end research and architecture guide: evolution of questions, Benchmark v2 design, metric validity, E01–E57 findings, and codebase map (2026-12-17) |
 | [`../AGENTS.md`](../AGENTS.md) | mandatory workspace rules (primary-source verification, construct-validity gate, TSUBAME rules) |
 | [`experiments/README.md`](experiments/README.md) | the index of all experiments (E01 to E57) and the five log files |
 | [`tsubame.md`](tsubame.md) | the cluster guide: scheduler, storage, containers, rules for points, CPU rehearsal, known issues |
