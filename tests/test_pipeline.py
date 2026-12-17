@@ -253,3 +253,30 @@ def test_verifier_timeout_is_a_failed_step(tmp_path):
     assert keyed.reward == 0.0 and keyed.rewards["step_pass"] == 0.0 and keyed.outcome_source == "verifier-timeout"
     assert "step_pass_frac" not in keyed.rewards            # unknown, not zero
     assert trial.reward == 1 / 3                            # bucket passed, keyed timed out, hardening never ran
+
+
+def test_singularity_prebaked_guards_bootstrap(tmp_path):
+    import inspect
+    import shutil
+    import subprocess
+
+    from harbor.environments.singularity.singularity import SingularityEnvironment
+
+    from yuka.harbor.envs import guard_bootstrap_apt_update
+
+    src_bs = Path(inspect.getfile(SingularityEnvironment)).parent / "bootstrap.sh"
+    dst_bs = tmp_path / "bootstrap.sh"
+    shutil.copy(src_bs, dst_bs)
+
+    assert guard_bootstrap_apt_update(dst_bs) is True
+    patched = dst_bs.read_text()
+    assert "[ ! -x /opt/harbor-server/bin/python3 ]" in patched
+    assert "timeout 30 apt-get update -qq 2>/dev/null || true" in patched
+    # Idempotent on repeated calls and syntactically valid bash
+    assert guard_bootstrap_apt_update(dst_bs) is True
+    assert dst_bs.read_text() == patched
+    assert subprocess.run(["bash", "-n", str(dst_bs)], check=False).returncode == 0
+
+    cells = expand(load_experiment(REPO / "configs" / "experiments" / "tsubame-v2-pilot.yaml"), REPO)
+    assert cells
+    assert all(c.config["environment"]["import_path"] == "yuka.harbor.envs:SingularityPrebaked" for c in cells)

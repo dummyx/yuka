@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -37,7 +38,8 @@ TYPE_ONLY = {"bucket/start/float"}
 
 def run(script: Path, *args: str) -> dict:
     try:
-        p = subprocess.run([sys.executable, "-I", str(script), *args], capture_output=True, text=True, timeout=600)
+        env = {**os.environ, "PYTHONHASHSEED": "0"}
+        p = subprocess.run([sys.executable, "-I", str(script), *args], capture_output=True, text=True, timeout=600, env=env)
         return json.loads(p.stdout.strip().splitlines()[-1])
     except Exception as exc:  # noqa: BLE001
         return {"checks": {}, "error": f"{type(exc).__name__}: {exc}"}

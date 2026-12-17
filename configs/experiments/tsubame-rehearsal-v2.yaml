@@ -1,0 +1,22 @@
+# CPU-only rehearsal, part 11 (Benchmark v2 suites): runs the oracle agent on all 5 greenfield tasks
+# and all 6 frozen-reference brownfield tasks under Harbor's singularity backend.
+# Every step must score 1 with zero exceptions, and every brownfield workspace must preserve `.git/HEAD`
+# after setup.sh swaps in the frozen reference snapshot (and remove .yuka_handoff/ and setup.sh).
+name: tsubame-rehearsal-v2
+description: Oracle on Benchmark v2 greenfield (5) + brownfield (6) tasks under singularity.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-1}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-4}
+timeout_multiplier: 1.0
+environment:
+  type: ${SANDBOX_TYPE:-singularity}
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/rehearsal-v2-greenfield
+  - path: build/tasks/rehearsal-v2-brownfield
+agents:
+  - name: oracle
+strategies: [vanilla]

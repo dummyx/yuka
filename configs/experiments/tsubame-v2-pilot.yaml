@@ -1,0 +1,68 @@
+# Benchmark v2 Calibration Pilot on TSUBAME (n = 2 repeats per cell, 131,072 context, node_q=1).
+# Prepared 2026-12-09 (user OK: low-cost calibration pilot on TSUBAME after staging + free trials + rehearsal).
+#
+# Purpose (DESCRIPTION ONLY — NOTHING IS TESTED; calibration runs are never pooled with the confirmatory
+# `tsubame-v2` matrix):
+#   1. Verify both scaffolds (mini-swe-agent tool-calling + Terminus-2 tmux) end-to-end on real multi-file
+#      greenfield (5) and frozen-reference brownfield (6) tasks for each independent open-weight model family
+#      (`thinkingmachines/Inkling-2-Mini`, `RedHatAI/Muse-Glimmer-30B-FP8-block`, and `Qwen/Qwen3.8-27B-FP8`).
+#   2. Calibrate normal-ending rates, floor/ceiling behavior across all 11 tasks at 131k context (including
+#      `cronspec/zones`, `gridcalc/recalc`, `gridcalc/restructure` that exceeded PRG's 65k context in E50),
+#      reasoning effort levels, and exact per-model walltimes to size the full n=8 `tsubame-v2` matrix cleanly.
+#
+# Sizing (from E52 27B step times; 8 concurrent trials per node_q job via --bundle-by agent):
+#   - mswea job:     ~2.9 h expected -> h_rt=04:30:00 (~0.62 pt expected, 0.90 pt max deposit)
+#   - terminus2 job: ~4.2 h expected -> h_rt=06:30:00 (~0.90 pt expected, 1.30 pt max deposit)
+#   -> ~1.5 pt expected per model (~3.0 pt for Inkling + Muse; ~4.5 pt for all 3 families).
+#
+# Prerequisites before any GPU submission:
+#   - Staging job `job_stage_v2_models.sh` (9738711) complete (`vllm-openai-v0.35.0.sif` + Inkling + Muse weights)
+#   - CPU rehearsal `job_rehearsal.sh` (9738714) passed with 0 failures (including Part 11 v2 Singularity oracle)
+#   - User-submitted free 3-min trials (`job_gpu_trial_inkling.sh`, `job_gpu_trial_muse.sh`) passed
+#   - Materialize `tasks/v2-greenfield` -> `build/tasks/v2-greenfield` and `tasks/v2-brownfield` -> `build/tasks/v2-brownfield`
+name: tsubame-v2-pilot
+description: Benchmark v2 calibration pilot (n=2, description only) on TSUBAME 131k context across 5 greenfield + 6 brownfield tasks, 2 scaffolds, 4 strategies.
+jobs_dir: ${JOBS_DIR:-jobs}
+n_attempts: ${YUKA_N_ATTEMPTS:-2}
+n_concurrent_trials: ${YUKA_N_CONCURRENT:-2}
+timeout_multiplier: 1.0
+agent_timeout_multiplier: 4.0
+environment:
+  type: singularity
+  delete: true
+  kwargs:
+    singularity_image_cache_dir: ${SIF_DIR:-build/sif}
+    singularity_no_mount: ${SANDBOX_NO_MOUNT:-home,tmp}
+datasets:
+  - path: build/tasks/dev
+    task_names: ["hello-yuka"]
+  - path: build/tasks/v2-greenfield
+  - path: build/tasks/v2-brownfield
+models:
+  - name: ${YUKA_MODEL:-openai/${VLLM_SERVED_NAME:-unset-model}}
+    label: ${YUKA_MODEL_LABEL:-unset-model}
+    base_url: ${YUKA_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key_env: YUKA_API_KEY
+    api_format: openai_chat_completions
+    model_info: {max_tokens: 131072, max_input_tokens: 120000, max_output_tokens: 16384, input_cost_per_token: 0.0, output_cost_per_token: 1.0e-06}
+agents:
+  - name: mini-swe-agent
+    label: mswea
+    import_path: yuka.harbor.agents:MiniSweAgentMcpFix
+    kwargs:
+      version: "2.4.6"
+      cost_limit: "0.15"
+      max_tokens: 16384
+      config:
+        agent: {step_limit: 60, max_consecutive_format_errors: 6}
+        model: {model_kwargs: {extra_body: {thinking_token_budget: 8192}}}
+  - name: terminus-2
+    label: terminus2
+    import_path: yuka.harbor.agents:Terminus2KillOnCancel
+    kwargs:
+      llm_call_kwargs: {max_tokens: 16384, extra_body: {thinking_token_budget: 8192}}
+      max_length_retries: 2
+      max_turns: 60
+      suppress_max_turns_warning: true
+      max_step_output_tokens: 150000
+strategies: [vanilla, plan-first, tdd, maintainer]

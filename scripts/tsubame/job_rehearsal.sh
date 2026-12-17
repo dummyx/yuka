@@ -23,10 +23,10 @@
 #   8. (numbered 9 below) the same on two gridcalc hand-offs when tasks/derived/tsubame-strat-budget-gridcalc is there:
 #      the first time the chain's derived tasks and hidden suites run under singularity (added 2026-11-15)
 #   9. (numbered 10 below) oracle on tasks/first-steps (the chain's first step alone) when it is there (added 2026-11-21)
-#  10. (in parts 3 and 4) the quoted chains of tsubame-matrix-quote.yaml: build/tasks/chains-quoted must quote the earlier
-#      requests in every later step, in no first step, and be the same tree as build/tasks/chains, which the oracle of
-#      part 4 then runs: the first time txnledger `audit`, jpatch `sequences` and the repaired jpatch reference run
-#      under singularity (added 2026-11-23; h_rt raised to 01:30:00 for the two extra steps per attempt)
+#  10. (in parts 3 and 4) the quoted chains check: writes to build/tasks/rehearsal-chains-quoted (never clobbering
+#      build/tasks/chains-quoted of an active experiment; fixes the 2026-12-02 E44 incident) and verifies 12 later steps quote.
+#  11. Benchmark v2 greenfield (5) + brownfield (6) oracle rehearsal under singularity, verifying reward == 1,
+#      zero exceptions, and .git preservation on all 6 frozen-reference brownfield tasks (added 2026-12-08).
 # History: the 2026-10-29 version of this script (oracle, 2 trials, 76 s) passed while 1, 3 and 4
 # were broken for real runs — too few upload rounds, nothing slow. Hence the repetitions here.
 set -uo pipefail
@@ -61,8 +61,8 @@ if mount | grep -q " /dev/shm .*noexec"; then echo "info: /dev/shm is noexec her
 echo "--- 3. materialise tasks against $SIF_DIR"
 uv run yuka tasks materialize tasks/dev --out build/tasks/dev --sif-dir "$SIF_DIR" >/dev/null || fail "materialize dev"
 uv run yuka tasks materialize tasks/chains --out build/tasks/chains --sif-dir "$SIF_DIR" >/dev/null || fail "materialize chains"
-Q=build/tasks/chains-quoted   # dataset of tsubame-matrix-quote.yaml: later steps end with the earlier requests, quoted
-uv run yuka tasks materialize tasks/chains --out "$Q" --sif-dir "$SIF_DIR" >/dev/null || fail "materialize chains-quoted"
+Q=build/tasks/rehearsal-chains-quoted   # isolated from build/tasks/chains-quoted so rehearsal never mutates an active experiment tree
+uv run yuka tasks materialize tasks/chains --out "$Q" --sif-dir "$SIF_DIR" >/dev/null || fail "materialize rehearsal-chains-quoted"
 nq=0; nbad=0
 for c in ratelimit txnledger jpatch cronspec gridcalc; do
   first=1
@@ -86,6 +86,10 @@ if [ -d "tasks/derived/$GRIDCALC" ]; then
 fi
 if [ -d tasks/first-steps ]; then   # one-step tasks (tsubame-model2-gridcalc-first.yaml); optional
   uv run yuka tasks materialize tasks/first-steps --out build/tasks/first-steps --sif-dir "$SIF_DIR" >/dev/null || fail "materialize first-steps"
+fi
+if [ -d tasks/v2-greenfield ] && [ -d tasks/v2-brownfield ]; then
+  uv run yuka tasks materialize tasks/v2-greenfield --out build/tasks/rehearsal-v2-greenfield --sif-dir "$SIF_DIR" >/dev/null || fail "materialize rehearsal-v2-greenfield"
+  uv run yuka tasks materialize tasks/v2-brownfield --out build/tasks/rehearsal-v2-brownfield --sif-dir "$SIF_DIR" >/dev/null || fail "materialize rehearsal-v2-brownfield"
 fi
 
 run_experiment() {   # $1 experiment yaml, $2 label
@@ -173,6 +177,33 @@ if [ -d build/tasks/first-steps ]; then
   echo "--- 10. oracle on the one-step tasks ($(date))"
   for job in $(run_experiment configs/experiments/tsubame-rehearsal-first-steps.yaml tsubame-rehearsal-first-steps); do check_cell "$job" rewards; done
 else echo "--- 10. skipped: no build/tasks/first-steps"; fi
+if [ -d build/tasks/rehearsal-v2-greenfield ] && [ -d build/tasks/rehearsal-v2-brownfield ]; then
+  echo "--- 11. oracle on Benchmark v2 greenfield (5) + brownfield (6) suites ($(date))"
+  for job in $(run_experiment configs/experiments/tsubame-rehearsal-v2.yaml tsubame-rehearsal-v2); do
+    check_cell "$job" rewards
+    python3 - "$JOBS_DIR/$job" <<'PY' && pass "$job: all 11 v2 tasks present and 6 brownfield tasks have no swap leftovers" || fail "$job: v2 brownfield swap/count check failed"
+import json, sys
+from pathlib import Path
+jobdir = Path(sys.argv[1])
+trials = list(jobdir.glob("*/result.json"))
+brown = 0; bad = 0
+for res in trials:
+    tdir = res.parent
+    name = (json.load(open(res)).get("task_name") or tdir.name.split("__")[0]).split("/")[-1]
+    if "__from-" in name:
+        brown += 1
+        step_dirs = list((tdir / "steps").iterdir())
+        if len(step_dirs) != 1:
+            print("  bad step count:", tdir.name); bad += 1; continue
+        ws = step_dirs[0] / "artifacts" / "workspace"
+        leftovers = [f for f in (".yuka_handoff", "setup.sh") if (ws / f).exists()]
+        if not ws.is_dir() or leftovers or not any(ws.rglob("*.py")):
+            print("  bad brownfield ws:", tdir.name, "leftovers:", leftovers); bad += 1
+print(f"   v2 trials={len(trials)} (expected 11), brownfield={brown} (expected 6), bad={bad}")
+sys.exit(0 if len(trials) == 11 and brown == 6 and bad == 0 else 1)
+PY
+  done
+else echo "--- 11. skipped: no v2 suites"; fi
 
 echo "--- leftover harbor tmp: $(ls "$YUKA_GS/tmp" 2>/dev/null | wc -l) dirs (this job's is removed on exit)"
 echo "rehearsal end $(date): $FAILS failure(s)"

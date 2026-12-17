@@ -164,6 +164,15 @@ def expand(spec: ExperimentSpec, repo_root: Path) -> list[JobCell]:
         for model in models:
             model_slug = model.slug if model else "none"
             job_name = f"{slugify(spec.name)}__{agent.slug}__{model_slug}__{slugify(strategy.name)}"
+            env_cfg: dict[str, Any] = {
+                "type": spec.environment.type,
+                "force_build": spec.environment.force_build,
+                "delete": spec.environment.delete,
+                "kwargs": spec.environment.kwargs,
+                **spec.environment.extra,
+            }
+            if spec.environment.type == "singularity" and "import_path" not in env_cfg:
+                env_cfg["import_path"] = "yuka.harbor.envs:SingularityPrebaked"
             config: dict[str, Any] = {
                 "job_name": job_name,
                 "jobs_dir": spec.jobs_dir,
@@ -173,13 +182,7 @@ def expand(spec: ExperimentSpec, repo_root: Path) -> list[JobCell]:
                 **({"agent_timeout_multiplier": spec.agent_timeout_multiplier} if spec.agent_timeout_multiplier is not None else {}),
                 "quiet": spec.quiet,
                 "retry": {"max_retries": spec.max_retries},
-                "environment": {
-                    "type": spec.environment.type,
-                    "force_build": spec.environment.force_build,
-                    "delete": spec.environment.delete,
-                    "kwargs": spec.environment.kwargs,
-                    **spec.environment.extra,
-                },
+                "environment": env_cfg,
                 "agents": [_agent_config(agent, model, strategy)],
                 "datasets": [d.model_dump(exclude_none=True) for d in spec.datasets],
             }
